@@ -48,7 +48,7 @@ const LoginAuthLayout = ({ children }: LoginAuthLayoutProps) => {
         alt=""
         aria-hidden="true"
         className="absolute inset-0 h-full w-full object-cover object-center"
-        src="/images/auth/login-page/login-background.png"
+        src="/images/auth/login-page/login-background.webp"
       />
 
       <img
@@ -70,7 +70,7 @@ const LoginAuthLayout = ({ children }: LoginAuthLayoutProps) => {
             <img
               alt="AI宠物记忆空间标志"
               className="pointer-events-none h-[clamp(42px,3vw,48px)] w-[clamp(42px,3vw,48px)] select-none object-contain"
-              src="/images/auth/login-page/pet_logo.png"
+              src="/images/auth/login-page/pet_logo.webp"
             />
             <h1 className="text-[clamp(20px,1.8vw,28px)] font-black">
               AI宠物记忆空间
@@ -104,7 +104,7 @@ const LoginAuthLayout = ({ children }: LoginAuthLayoutProps) => {
               alt=""
               aria-hidden="true"
               className="pointer-events-none h-auto max-h-[min(82vh,820px)] w-full select-none object-contain drop-shadow-[0_24px_46px_rgba(151,79,29,0.18)]"
-              src="/images/auth/login-page/login-e3.png"
+              src="/images/auth/login-page/login-e3.webp"
             />
           </div>
         </div>

@@ -112,7 +112,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.17',
       id: 'active-example-bath',
-      image: '/images/auth/album-page/bath.png',
+      image: '/images/auth/album-page/bath.webp',
       isExample: true,
       isFavorite: true,
       status: 'active',
@@ -121,7 +121,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.15',
       id: 'active-example-bed',
-      image: '/images/auth/album-page/bed.png',
+      image: '/images/auth/album-page/bed.webp',
       isExample: true,
       status: 'active',
       title: '窝在毯子里的午睡',
@@ -129,7 +129,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.12',
       id: 'active-example-birthday',
-      image: '/images/auth/album-page/birthday.png',
+      image: '/images/auth/album-page/birthday.webp',
       isExample: true,
       isFavorite: true,
       status: 'active',
@@ -138,7 +138,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.08',
       id: 'active-example-garden',
-      image: '/images/auth/album-page/garden.png',
+      image: '/images/auth/album-page/garden.webp',
       isExample: true,
       status: 'active',
       title: '花园里的小探险',
@@ -146,7 +146,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.06',
       id: 'active-example-play',
-      image: '/images/auth/album-page/play.png',
+      image: '/images/auth/album-page/play.webp',
       isExample: true,
       status: 'active',
       title: '今天也很开心',
@@ -154,7 +154,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.01',
       id: 'active-example-sun',
-      image: '/images/auth/album-page/sun.png',
+      image: '/images/auth/album-page/sun.webp',
       isExample: true,
       isFavorite: true,
       status: 'active',
@@ -165,7 +165,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.17',
       id: 'memorial-example-1',
-      image: '/images/auth/album-page/memorial1.png',
+      image: '/images/auth/album-page/memorial1.webp',
       isExample: true,
       isFavorite: true,
       status: 'memorial',
@@ -174,7 +174,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.15',
       id: 'memorial-example-2',
-      image: '/images/auth/album-page/memorial2.png',
+      image: '/images/auth/album-page/memorial2.webp',
       isExample: true,
       status: 'memorial',
       title: '第一次回家',
@@ -182,7 +182,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.12',
       id: 'memorial-example-3',
-      image: '/images/auth/album-page/memorial3.png',
+      image: '/images/auth/album-page/memorial3.webp',
       isExample: true,
       isFavorite: true,
       status: 'memorial',
@@ -191,7 +191,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.08',
       id: 'memorial-example-4',
-      image: '/images/auth/album-page/memorial4.png',
+      image: '/images/auth/album-page/memorial4.webp',
       isExample: true,
       status: 'memorial',
       title: '花丛里的回忆',
@@ -199,7 +199,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.06',
       id: 'memorial-example-5',
-      image: '/images/auth/album-page/memorial5.png',
+      image: '/images/auth/album-page/memorial5.webp',
       isExample: true,
       status: 'memorial',
       title: '生日那天',
@@ -207,7 +207,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
     {
       date: '2024.07.01',
       id: 'memorial-example-6',
-      image: '/images/auth/album-page/memorial6.png',
+      image: '/images/auth/album-page/memorial6.webp',
       isExample: true,
       isFavorite: true,
       status: 'memorial',

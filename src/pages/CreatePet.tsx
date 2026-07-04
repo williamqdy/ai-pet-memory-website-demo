@@ -972,7 +972,7 @@ const CreatePet = () => {
         className={`pointer-events-none absolute inset-0 h-full w-full select-none object-cover object-center transition-opacity duration-500 ease-out ${
           status === 'active' ? 'opacity-100' : 'opacity-0'
         }`}
-        src="/images/auth/create-pet-page/background-active.png"
+        src="/images/auth/create-pet-page/background-active.webp"
       />
       <img
         alt=""
@@ -981,7 +981,7 @@ const CreatePet = () => {
           status === 'memorial' ? 'opacity-100' : 'opacity-0'
         }`}
         style={{ objectPosition: 'center calc(50% + 15px)' }}
-        src="/images/auth/create-pet-page/background-memorial.png"
+        src="/images/auth/create-pet-page/background-memorial.webp"
       />
 
       <div className="relative z-10 flex h-full flex-col px-[clamp(36px,5vw,86px)] py-[clamp(22px,3vh,34px)]">

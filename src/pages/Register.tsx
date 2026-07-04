@@ -58,7 +58,7 @@ const Register = () => {
           <img
             alt="AI宠物记忆空间标志"
             className="pointer-events-none h-full w-full select-none object-contain"
-            src="/images/auth/login-page/pet_logo.png"
+            src="/images/auth/login-page/pet_logo.webp"
           />
         </div>
 

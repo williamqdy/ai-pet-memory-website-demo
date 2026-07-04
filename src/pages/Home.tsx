@@ -1690,7 +1690,7 @@ const Home = () => {
               isMemorial ? 'opacity-0' : 'opacity-100'
             }`}
             decoding="async"
-            src="/images/auth/home-page/active_central_grass.png"
+            src="/images/auth/home-page/active_central_grass.webp"
           />
           <img
             alt=""
@@ -1699,7 +1699,7 @@ const Home = () => {
               isMemorial ? 'opacity-100' : 'opacity-0'
             }`}
             decoding="async"
-            src="/images/auth/home-page/memorial_central_grass.png"
+            src="/images/auth/home-page/memorial_central_grass.webp"
           />
           {shouldShowPetDisplay ? (
             <div className="relative z-30 flex h-[min(30vh,270px)] w-[min(27vw,330px)] items-center justify-center">
@@ -1775,7 +1775,7 @@ const Home = () => {
             iconImageClassName={isMemorial ? 'h-8 w-8' : undefined}
             iconSrc={
               isMemorial
-                ? '/images/auth/home-page/calendar_memorial_icon.png'
+                ? '/images/auth/home-page/important_days_icon.png'
                 : '/images/auth/home-page/important_days_icon.png'
             }
             title="重要日子"
@@ -1804,7 +1804,7 @@ const Home = () => {
             <HomeCard
               className="flex-1"
               iconImageClassName="h-8 w-8"
-              iconSrc="/images/auth/home-page/precious_memories_memorial_icon.png"
+              iconSrc="/images/auth/home-page/precious_memories_memorial_icon.webp"
               onClick={() => {
                 const memoryDetail = getPreciousMomentDetail(
                   memorialPreciousMoments[0] ?? null,

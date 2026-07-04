@@ -70,13 +70,13 @@ const mainThemes: Record<PetStatus, MainTheme> = {
 const MainPetContext = createContext<MainPetContextValue | null>(null)
 
 const mainHeaderBackgrounds: Record<PetStatus, string> = {
-  active: '/images/auth/home-page/background-up-active-.png',
-  memorial: '/images/auth/home-page/background-up-memorial.png',
+  active: '/images/auth/home-page/background-up-active-.webp',
+  memorial: '/images/auth/home-page/background-up-memorial.webp',
 }
 
 const mainContentBackgrounds: Record<PetStatus, string> = {
-  active: '/images/auth/home-page/background-active.png',
-  memorial: '/images/auth/home-page/background-memorial.png',
+  active: '/images/auth/home-page/background-active.webp',
+  memorial: '/images/auth/home-page/background-memorial.webp',
 }
 
 const mainHeaderImageStyles: Record<

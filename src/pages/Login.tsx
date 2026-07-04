@@ -102,7 +102,7 @@ const Login = () => {
           <img
             alt="AI宠物记忆空间标志"
             className="pointer-events-none h-[clamp(46px,3.9vw,58px)] w-[clamp(46px,3.9vw,58px)] select-none object-contain"
-            src="/images/auth/login-page/pet_logo.png"
+            src="/images/auth/login-page/pet_logo.webp"
           />
         </div>
 

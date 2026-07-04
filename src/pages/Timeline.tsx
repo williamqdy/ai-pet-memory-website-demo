@@ -165,28 +165,28 @@ const createDemoTimelineEvents = (
           {
             date: '2023-09-23',
             id: 'active-demo-dog-first-home',
-            image: '/images/auth/album-page/bed.png',
+            image: '/images/auth/album-page/bed.webp',
             note: '第一次把 TA 接回家，小小一只却把家里填得很满。',
             title: '第一次回家',
           },
           {
             date: '2026-06-22',
             id: 'active-demo-dog-first-walk',
-            image: '/images/auth/album-page/play.png',
+            image: '/images/auth/album-page/play.webp',
             note: '第一次牵着 TA 出门散步，东闻闻西看看，像认识了整个世界。',
             title: '第一次散步',
           },
           {
             date: '2026-06-03',
             id: 'active-demo-dog-park',
-            image: '/images/auth/album-page/garden.png',
+            image: '/images/auth/album-page/garden.webp',
             note: '在公园里追着风跑了一会儿，留下了一段轻松的小回忆。',
             title: '第一次去公园',
           },
           {
             date: '2025-09-23',
             id: 'active-demo-dog-birthday',
-            image: '/images/auth/album-page/birthday.png',
+            image: '/images/auth/album-page/birthday.webp',
             note: '给 TA 准备了小蛋糕，记录又长大一岁的日子。',
             title: '生日小记录',
           },
@@ -195,28 +195,28 @@ const createDemoTimelineEvents = (
           {
             date: '2023-09-23',
             id: 'active-demo-cat-first-home',
-            image: '/images/auth/album-page/bed.png',
+            image: '/images/auth/album-page/bed.webp',
             note: '第一次把 TA 接回家，小小一只却把家里填得很满。',
             title: '第一次回家',
           },
           {
             date: '2026-06-22',
             id: 'active-demo-cat-scratch-board',
-            image: '/images/auth/album-page/play.png',
+            image: '/images/auth/album-page/play.webp',
             note: '第一次认真研究猫抓板，抓一下、看一眼，像在宣布这是自己的新领地。',
             title: '第一次玩猫抓板',
           },
           {
             date: '2026-06-03',
             id: 'active-demo-cat-garden',
-            image: '/images/auth/album-page/garden.png',
+            image: '/images/auth/album-page/garden.webp',
             note: '在花园里闻闻草地、看看蝴蝶，留下了一段轻松的小回忆。',
             title: '花园里的小探险',
           },
           {
             date: '2025-09-23',
             id: 'active-demo-cat-birthday',
-            image: '/images/auth/album-page/birthday.png',
+            image: '/images/auth/album-page/birthday.webp',
             note: '给 TA 准备了小蛋糕，记录又长大一岁的日子。',
             title: '生日小记录',
           },
@@ -228,28 +228,28 @@ const createDemoTimelineEvents = (
           {
             date: '2019-06-22',
             id: 'memorial-demo-dog-first-home',
-            image: '/images/auth/album-page/memorial1.png',
+            image: '/images/auth/album-page/memorial1.webp',
             note: '那一天 TA 来到家里，也从那天开始成为家人。',
             title: '第一次回家',
           },
           {
             date: '2021-04-18',
             id: 'memorial-demo-dog-afternoon',
-            image: '/images/auth/album-page/memorial2.png',
+            image: '/images/auth/album-page/memorial2.webp',
             note: '阳光落在窗边，TA 安静地趴在那里，是很温柔的一段回忆。',
             title: '最喜欢的午后',
           },
           {
             date: '2023-09-23',
             id: 'memorial-demo-dog-birthday',
-            image: '/images/auth/album-page/memorial3.png',
+            image: '/images/auth/album-page/memorial3.webp',
             note: '那天给 TA 准备了小小的仪式，想把这份记忆认真保存下来。',
             title: '生日那天',
           },
           {
             date: '2025-11-08',
             id: 'memorial-demo-dog-last-walk',
-            image: '/images/auth/album-page/memorial4.png',
+            image: '/images/auth/album-page/memorial4.webp',
             note: '那天走得很慢，但每一步都很珍贵。',
             title: '最后一次散步',
           },
@@ -258,28 +258,28 @@ const createDemoTimelineEvents = (
           {
             date: '2019-06-22',
             id: 'memorial-demo-cat-first-home',
-            image: '/images/auth/album-page/memorial1.png',
+            image: '/images/auth/album-page/memorial1.webp',
             note: '那一天 TA 来到家里，也从那天开始成为家人。',
             title: '第一次回家',
           },
           {
             date: '2021-04-18',
             id: 'memorial-demo-cat-afternoon',
-            image: '/images/auth/album-page/memorial2.png',
+            image: '/images/auth/album-page/memorial2.webp',
             note: '阳光落在窗边，TA 安静地趴在那里，是很温柔的一段回忆。',
             title: '最喜欢的午后',
           },
           {
             date: '2023-09-23',
             id: 'memorial-demo-cat-birthday',
-            image: '/images/auth/album-page/memorial3.png',
+            image: '/images/auth/album-page/memorial3.webp',
             note: '那天给 TA 准备了小小的仪式，想把这份记忆认真保存下来。',
             title: '生日那天',
           },
           {
             date: '2025-11-08',
             id: 'memorial-demo-cat-window',
-            image: '/images/auth/album-page/memorial4.png',
+            image: '/images/auth/album-page/memorial4.webp',
             note: '窗边那块阳光还在，想起 TA 曾经安静陪着我们的许多时刻。',
             title: '窗边的小日子',
           },
@@ -1130,7 +1130,7 @@ const Timeline = () => {
               className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ease-out ${
                 isMemorial ? 'opacity-0' : 'opacity-100'
               }`}
-              src="/images/auth/home-page/beautiful_time.png"
+              src="/images/auth/home-page/beautiful_time.webp"
             />
             <img
               alt=""
@@ -1138,7 +1138,7 @@ const Timeline = () => {
               className={`absolute inset-0 h-full w-full object-contain transition-opacity duration-300 ease-out ${
                 isMemorial ? 'opacity-100' : 'opacity-0'
               }`}
-              src="/images/auth/home-page/memorial_beautiful_time.png"
+              src="/images/auth/home-page/memorial_beautiful_time.webp"
             />
           </div>
         </aside>
@@ -1200,8 +1200,8 @@ const Timeline = () => {
                       className="h-6 w-6 object-contain"
                       src={
                         isMemorial
-                          ? '/images/auth/home-page/purple_paw_print.png'
-                          : '/images/auth/home-page/orange_paw_print.png'
+                          ? '/images/auth/home-page/purple_paw_print.webp'
+                          : '/images/auth/home-page/orange_paw_print.webp'
                       }
                     />
                   </span>
