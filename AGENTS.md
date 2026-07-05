@@ -525,3 +525,55 @@ Do not:
 - add unrelated features
 - turn the product into a medical dashboard
 - make memorial mode visually cold or gloomy
+
+---
+
+## 18. Backend Project Context
+
+This is an AI pet memory website.
+
+The existing front-end is a React + TypeScript + Vite demo.
+
+The backend will be built with:
+
+- NestJS
+- TypeScript
+- PostgreSQL
+- Prisma
+- JWT authentication
+
+The product supports two pet states:
+
+- living
+- memorial
+
+## 19. Backend Development Rules
+
+1. Do not rewrite the existing front-end.
+2. Do not redesign the product UI.
+3. Do not remove existing front-end pages.
+4. Do not modify files inside `src` unless a later phase explicitly asks for front-end API integration.
+5. Keep backend code inside the `backend` folder.
+6. Do not add Prisma or PostgreSQL in Phase 1.
+7. Do not implement Auth in Phase 1.
+8. Do not create User or Pet database tables in Phase 1.
+9. Do not connect real AI APIs in early phases.
+10. Do not commit real `.env` files.
+11. Use `.env.example` to document required environment variables.
+12. Keep each phase small and verifiable.
+
+## 20. Planned Backend Modules
+
+Later phases may add:
+
+- AuthModule
+- UsersModule
+- PetsModule
+- UploadsModule
+- TimelineModule
+- AlbumModule
+- DiaryModule
+- GrowthRecordsModule
+- AiModule
+
+Do not implement these modules until their corresponding phase.
