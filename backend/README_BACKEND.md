@@ -86,3 +86,69 @@ Test URLs:
 http://localhost:3000/api/health
 http://localhost:3000/api/db/health
 ```
+
+## Phase 3 - Auth Registration and Login
+
+Email/password authentication has been added.
+
+Implemented in Phase 3:
+
+- User registration with `POST /api/auth/register`
+- User login with `POST /api/auth/login`
+- Current user endpoint with `GET /api/auth/me`
+- Password hashing with bcrypt
+- JWT access token generation
+- Passport JWT strategy and JWT AuthGuard
+- Global request validation with `class-validator`
+
+Auth environment variables:
+
+```env
+JWT_SECRET="replace_this_with_a_strong_secret"
+JWT_EXPIRES_IN="7d"
+```
+
+Use a strong `JWT_SECRET` in production.
+
+Local test commands:
+
+```bash
+cd backend
+npm install
+npx prisma generate
+npm run start:dev
+```
+
+PowerShell registration test:
+
+```powershell
+$register = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/auth/register" -ContentType "application/json" -Body '{"email":"test@example.com","password":"password123","name":"Test User"}'
+$register
+```
+
+PowerShell login test:
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/auth/login" -ContentType "application/json" -Body '{"email":"test@example.com","password":"password123"}'
+$login
+```
+
+Save token:
+
+```powershell
+$token = $login.data.accessToken
+```
+
+Test current user:
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/auth/me" -Headers @{ Authorization = "Bearer $token" }
+```
+
+Test protected endpoint without token:
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/auth/me"
+```
+
+This should return 401.
