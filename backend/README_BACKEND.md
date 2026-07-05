@@ -152,3 +152,78 @@ Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/auth/me"
 ```
 
 This should return 401.
+
+## Phase 4 - Pets Module
+
+PetsModule has been added.
+
+Implemented in Phase 4:
+
+- Logged-in users can create pet profiles.
+- Users can list only their own pets.
+- Users can read, update, and delete only their own pets.
+- Accessing another user's pet returns 404.
+- All pet profile endpoints require JWT authentication.
+- Pet status supports `living` and `memorial`.
+- Pet profiles are stored in PostgreSQL through Prisma.
+
+Pets endpoints:
+
+```txt
+POST /api/pets
+GET /api/pets
+GET /api/pets/:id
+PATCH /api/pets/:id
+DELETE /api/pets/:id
+```
+
+PowerShell verification:
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/auth/login" -ContentType "application/json" -Body '{"email":"test@example.com","password":"password123"}'
+$token = $login.data.accessToken
+```
+
+If the test user does not exist, register it first:
+
+```powershell
+$register = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/auth/register" -ContentType "application/json" -Body '{"email":"test@example.com","password":"password123","name":"Test User"}'
+$token = $register.data.accessToken
+```
+
+Create a pet:
+
+```powershell
+$pet = Invoke-RestMethod -Method Post -Uri "http://localhost:3000/api/pets" -ContentType "application/json" -Headers @{ Authorization = "Bearer $token" } -Body '{"name":"奶糖","species":"cat","breed":"Ragdoll","gender":"female","birthday":"2021-05-01","arrivalDate":"2021-08-01","status":"living","avatarUrl":"https://example.com/avatar.png"}'
+$petId = $pet.data.pet.id
+```
+
+List pets:
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/pets" -Headers @{ Authorization = "Bearer $token" }
+```
+
+Get one pet:
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/pets/$petId" -Headers @{ Authorization = "Bearer $token" }
+```
+
+Update pet:
+
+```powershell
+Invoke-RestMethod -Method Patch -Uri "http://localhost:3000/api/pets/$petId" -ContentType "application/json" -Headers @{ Authorization = "Bearer $token" } -Body '{"name":"奶糖 updated","status":"memorial","memorialDate":"2025-12-01"}'
+```
+
+Delete pet:
+
+```powershell
+Invoke-RestMethod -Method Delete -Uri "http://localhost:3000/api/pets/$petId" -Headers @{ Authorization = "Bearer $token" }
+```
+
+No-token access should return 401:
+
+```powershell
+Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/pets"
+```
