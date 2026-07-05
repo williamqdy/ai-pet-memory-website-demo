@@ -11,6 +11,7 @@ async function bootstrap() {
     origin: frontendUrl,
     credentials: true,
   });
+  app.enableShutdownHooks();
 
   await app.listen(port);
 }
