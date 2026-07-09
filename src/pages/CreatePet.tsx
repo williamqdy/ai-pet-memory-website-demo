@@ -8,6 +8,8 @@ import type {
   PetStatus,
   PetType,
 } from '../types'
+import { createPet } from '../api/petApi'
+import { getAccessToken, setCurrentPetId } from '../api/httpClient'
 import AIModelGenerationModal from '../components/AIModelGenerationModal'
 import PetModelViewer from '../components/PetModelViewer'
 import { navigateTo } from '../utils/navigation'
@@ -18,7 +20,7 @@ import {
   saveAiReferenceFile,
 } from '../utils/aiReferenceImages'
 import { assignRandomPetModel } from '../utils/petModels'
-import { setPetStatus, setStorageItem, STORAGE_KEYS } from '../utils/storage'
+import { setPetStatus } from '../utils/storage'
 
 type OptionCardProps = {
   arrowOpen?: boolean
@@ -594,6 +596,8 @@ const CreatePet = () => {
   const [isGenerationModalOpen, setIsGenerationModalOpen] = useState(false)
   const [isModelReferencePanelOpen, setIsModelReferencePanelOpen] =
     useState(false)
+  const [isCreatingPet, setIsCreatingPet] = useState(false)
+  const [createPetError, setCreatePetError] = useState('')
   const breedDropdownRef = useRef<HTMLDivElement | null>(null)
   const birthdayDateRef = useRef<HTMLDivElement | null>(null)
   const statusDateRef = useRef<HTMLDivElement | null>(null)
@@ -601,6 +605,12 @@ const CreatePet = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const modelReferencePanelRef = useRef<HTMLDivElement | null>(null)
   const modelReferenceInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (!getAccessToken()) {
+      navigateTo('/login')
+    }
+  }, [])
 
   const breeds = petType === 'cat' ? catBreeds : dogBreeds
   const selectedDate = status === 'active' ? arrivalDate : memorialDate
@@ -840,15 +850,45 @@ const CreatePet = () => {
 
     setIsBreedDropdownOpen(false)
     setActiveCalendar(null)
+    setCreatePetError('')
     setIsConfirmModalOpen(true)
   }
 
-  const handleFinalConfirm = () => {
+  const handleFinalConfirm = async () => {
+    if (!getAccessToken()) {
+      navigateTo('/login')
+      return
+    }
+
     const pet = buildPet()
 
-    setStorageItem(STORAGE_KEYS.pet, pet)
-    setPetStatus(status)
-    navigateTo('/home')
+    setCreatePetError('')
+    setIsCreatingPet(true)
+
+    try {
+      const avatarUrl = /^https?:\/\//.test(avatarPreview)
+        ? avatarPreview
+        : undefined
+      const response = await createPet({
+        arrivalDate: pet.arrivalDate || undefined,
+        avatarUrl,
+        birthday: pet.birthday || undefined,
+        breed: pet.breed || undefined,
+        gender: pet.sex,
+        memorialDate: pet.memorialDate || undefined,
+        name: pet.name,
+        species: pet.type,
+        status: status === 'memorial' ? 'memorial' : 'living',
+      })
+
+      setCurrentPetId(response.data.pet.id)
+      setPetStatus(status)
+      navigateTo('/home')
+    } catch {
+      setCreatePetError('创建宠物失败，请稍后再试')
+    } finally {
+      setIsCreatingPet(false)
+    }
   }
 
   const petName = name.trim() || '奶糖'
@@ -1614,16 +1654,31 @@ const CreatePet = () => {
               创建后将进入 TA 的专属主页，你可以之后再继续完善信息哦
             </p>
 
+            {createPetError ? (
+              <p
+                aria-live="polite"
+                className={`mt-3 rounded-2xl px-4 py-2 text-center text-sm font-black ${
+                  status === 'active'
+                    ? 'bg-orange-50 text-orange-700'
+                    : 'bg-purple-50 text-purple-700'
+                }`}
+              >
+                {createPetError}
+              </p>
+            ) : null}
+
             <div className="mt-4 flex justify-center gap-3">
               <button
-                className="h-10 min-w-[132px] rounded-full border border-stone-200 bg-white/80 px-6 text-sm font-black text-stone-600 transition hover:-translate-y-0.5 hover:bg-white"
+                className="h-10 min-w-[132px] rounded-full border border-stone-200 bg-white/80 px-6 text-sm font-black text-stone-600 transition hover:-translate-y-0.5 hover:bg-white disabled:cursor-not-allowed disabled:opacity-70"
+                disabled={isCreatingPet}
                 onClick={() => setIsConfirmModalOpen(false)}
                 type="button"
               >
                 再看看
               </button>
               <button
-                className={`h-10 min-w-[150px] rounded-full bg-gradient-to-r px-6 text-sm font-black text-white transition hover:-translate-y-0.5 ${theme.button}`}
+                className={`h-10 min-w-[150px] rounded-full bg-gradient-to-r px-6 text-sm font-black text-white transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-70 ${theme.button}`}
+                disabled={isCreatingPet}
                 onClick={handleFinalConfirm}
                 type="button"
               >

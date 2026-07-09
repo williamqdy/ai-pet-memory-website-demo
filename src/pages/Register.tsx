@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { register as registerUser } from '../api/authApi'
+import { clearCurrentPetId, setAccessToken } from '../api/httpClient'
 import LoginAuthLayout, { authCardBaseClass } from '../components/LoginAuthLayout'
 import { navigateTo } from '../utils/navigation'
-import { setStorageItem, STORAGE_KEYS } from '../utils/storage'
-import type { User } from '../types'
 
 const Register = () => {
   const [username, setUsername] = useState('')
@@ -13,21 +13,26 @@ const Register = () => {
   const [agreed, setAgreed] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
+    const trimmedName = username.trim()
+    const trimmedEmail = email.trim()
+    const trimmedPassword = password.trim()
+
     if (
-      !username.trim() ||
-      !email.trim() ||
-      !password.trim() ||
+      !trimmedName ||
+      !trimmedEmail ||
+      !trimmedPassword ||
       !confirmPassword.trim()
     ) {
       setError('请完整填写注册信息')
       return
     }
 
-    if (password !== confirmPassword) {
+    if (trimmedPassword !== confirmPassword.trim()) {
       setError('两次输入的密码不一致')
       return
     }
@@ -37,15 +42,24 @@ const Register = () => {
       return
     }
 
-    const user: User = {
-      id: `user-${Date.now()}`,
-      username: username.trim(),
-      email: email.trim(),
-      password: password.trim(),
-    }
+    setError('')
+    setIsLoading(true)
 
-    setStorageItem(STORAGE_KEYS.user, user)
-    navigateTo('/create-pet')
+    try {
+      const registerResponse = await registerUser({
+        email: trimmedEmail,
+        name: trimmedName,
+        password: trimmedPassword,
+      })
+
+      setAccessToken(registerResponse.data.accessToken)
+      clearCurrentPetId()
+      navigateTo('/create-pet')
+    } catch {
+      setError('注册失败，请稍后再试')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   return (
@@ -65,7 +79,9 @@ const Register = () => {
         <div className="mt-1 text-center">
           <div className="flex items-center justify-center gap-4">
             <span className="h-3.5 w-3.5 rotate-45 rounded-[4px] bg-orange-300" />
-            <h2 className="text-[clamp(22px,1.7vw,26px)] font-black text-stone-950">立即注册</h2>
+            <h2 className="text-[clamp(22px,1.7vw,26px)] font-black text-stone-950">
+              立即注册
+            </h2>
             <span className="h-3.5 w-3.5 rotate-45 rounded-[4px] bg-orange-300" />
           </div>
           <p className="mt-0.5 text-[13px] font-semibold text-stone-700">
@@ -75,9 +91,12 @@ const Register = () => {
 
         <div className="mt-2 space-y-1">
           <label className="block">
-            <span className="text-[12px] font-black leading-4 text-stone-900">用户名</span>
+            <span className="text-[12px] font-black leading-4 text-stone-900">
+              用户名
+            </span>
             <input
               className="mt-0.5 h-[36px] w-full rounded-2xl border border-stone-200/90 bg-white/70 px-4 text-sm font-medium outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
+              disabled={isLoading}
               onChange={(event) => setUsername(event.target.value)}
               placeholder="请输入用户名"
               type="text"
@@ -86,9 +105,12 @@ const Register = () => {
           </label>
 
           <label className="block">
-            <span className="text-[12px] font-black leading-4 text-stone-900">邮箱地址</span>
+            <span className="text-[12px] font-black leading-4 text-stone-900">
+              邮箱地址
+            </span>
             <input
               className="mt-0.5 h-[36px] w-full rounded-2xl border border-stone-200/90 bg-white/70 px-4 text-sm font-medium outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
+              disabled={isLoading}
               onChange={(event) => setEmail(event.target.value)}
               placeholder="请输入邮箱地址"
               type="email"
@@ -97,10 +119,13 @@ const Register = () => {
           </label>
 
           <label className="block">
-            <span className="text-[12px] font-black leading-4 text-stone-900">密码</span>
+            <span className="text-[12px] font-black leading-4 text-stone-900">
+              密码
+            </span>
             <span className="mt-0.5 flex h-[36px] items-center rounded-2xl border border-stone-200/90 bg-white/70 px-4 transition focus-within:border-orange-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-orange-100">
               <input
                 className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-stone-400"
+                disabled={isLoading}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="请输入密码"
                 type={showPassword ? 'text' : 'password'}
@@ -117,9 +142,12 @@ const Register = () => {
           </label>
 
           <label className="block">
-            <span className="text-[12px] font-black leading-4 text-stone-900">确认密码</span>
+            <span className="text-[12px] font-black leading-4 text-stone-900">
+              确认密码
+            </span>
             <input
               className="mt-0.5 h-[36px] w-full rounded-2xl border border-stone-200/90 bg-white/70 px-4 text-sm font-medium outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
+              disabled={isLoading}
               onChange={(event) => setConfirmPassword(event.target.value)}
               placeholder="请再次输入密码"
               type={showPassword ? 'text' : 'password'}
@@ -132,6 +160,7 @@ const Register = () => {
           <input
             checked={agreed}
             className="mt-0.5 h-4 w-4 rounded border-stone-300 text-orange-500"
+            disabled={isLoading}
             onChange={(event) => setAgreed(event.target.checked)}
             type="checkbox"
           />
@@ -153,10 +182,11 @@ const Register = () => {
         </p>
 
         <button
-          className="mt-1.5 h-[42px] w-full rounded-2xl bg-gradient-to-r from-orange-600 to-orange-500 text-base font-black text-white shadow-[0_13px_26px_rgba(234,88,12,0.26)] transition hover:from-orange-500 hover:to-orange-400"
+          className="mt-1.5 h-[42px] w-full rounded-2xl bg-gradient-to-r from-orange-600 to-orange-500 text-base font-black text-white shadow-[0_13px_26px_rgba(234,88,12,0.26)] transition hover:from-orange-500 hover:to-orange-400 disabled:cursor-not-allowed disabled:opacity-70"
+          disabled={isLoading}
           type="submit"
         >
-          立即注册
+          {isLoading ? '注册中...' : '立即注册'}
         </button>
 
         <p className="mt-1.5 border-b border-stone-200 pb-1.5 text-center text-xs font-medium text-stone-600">

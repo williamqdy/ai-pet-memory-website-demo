@@ -1,53 +1,31 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import LoginAuthLayout, { authCardBaseClass } from '../components/LoginAuthLayout'
-import { mockUser } from '../data/mockData'
-import { navigateTo } from '../utils/navigation'
+import { login as loginUser } from '../api/authApi'
 import {
-  getStorageItem,
-  SESSION_STORAGE_KEYS,
-  STORAGE_KEYS,
-} from '../utils/storage'
-import type { Pet, User } from '../types'
-
-type LoginUser = User & {
-  password?: string
-}
-
-const demoUsers: LoginUser[] = [
-  {
-    ...mockUser,
-    password: '123456',
-  },
-  {
-    id: 'user-demo-simple',
-    username: 'demo',
-    email: 'demo@example.com',
-    password: '123456',
-  },
-]
-
-const getDemoPasswordForUser = (user: User) =>
-  demoUsers.find(
-    (demoUser) =>
-      demoUser.username === user.username ||
-      (user.email && demoUser.email === user.email),
-  )?.password
+  clearCurrentPetId,
+  getCurrentPetId,
+  setAccessToken,
+  setCurrentPetId,
+} from '../api/httpClient'
+import { listPets } from '../api/petApi'
+import LoginAuthLayout, { authCardBaseClass } from '../components/LoginAuthLayout'
+import { navigateTo } from '../utils/navigation'
 
 const Login = () => {
-  const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(false)
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
-    const inputAccount = username.trim()
+    const inputEmail = email.trim()
     const inputPassword = password.trim()
 
-    if (!inputAccount) {
-      setError('请输入用户名')
+    if (!inputEmail) {
+      setError('请输入邮箱')
       return
     }
 
@@ -56,40 +34,37 @@ const Login = () => {
       return
     }
 
-    const registeredUser = getStorageItem<User | null>(STORAGE_KEYS.user, null)
-    const storedUser: LoginUser | null = registeredUser
-      ? {
-          ...registeredUser,
-          password:
-            registeredUser.password || getDemoPasswordForUser(registeredUser),
-        }
-      : null
-    const allUsers = storedUser ? [storedUser, ...demoUsers] : demoUsers
-    const matchedUser = allUsers.find(
-      (user) => user.username === inputAccount || user.email === inputAccount,
-    )
+    setError('')
+    setIsLoading(true)
 
-    if (!matchedUser) {
-      setError('还没有创建账号，请先创建账号')
-      return
+    try {
+      const loginResponse = await loginUser({
+        email: inputEmail,
+        password: inputPassword,
+      })
+
+      setAccessToken(loginResponse.data.accessToken)
+
+      const petsResponse = await listPets()
+      const pets = petsResponse.data.pets
+
+      if (pets.length === 0) {
+        clearCurrentPetId()
+        navigateTo('/create-pet')
+        return
+      }
+
+      const savedPetId = getCurrentPetId()
+      const currentPet =
+        pets.find((pet) => pet.id === savedPetId) ?? pets[0]
+
+      setCurrentPetId(currentPet.id)
+      navigateTo('/home')
+    } catch {
+      setError('登录失败，请检查邮箱和密码')
+    } finally {
+      setIsLoading(false)
     }
-
-    if (matchedUser.password !== inputPassword) {
-      setError('密码错误，请重新输入')
-      return
-    }
-
-    window.sessionStorage.setItem(
-      SESSION_STORAGE_KEYS.currentLoginSessionId,
-      `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    )
-    window.sessionStorage.removeItem(
-      SESSION_STORAGE_KEYS.memorialPreciousMomentsSelection,
-    )
-
-    const existingPet = getStorageItem<Pet | null>(STORAGE_KEYS.pet, null)
-
-    navigateTo(existingPet ? '/home' : '/create-pet')
   }
 
   return (
@@ -121,21 +96,27 @@ const Login = () => {
 
         <div className="mt-4 space-y-2.5">
           <label className="block">
-            <span className="text-[13px] font-black leading-4 text-stone-900">用户名</span>
+            <span className="text-[13px] font-black leading-4 text-stone-900">
+              邮箱
+            </span>
             <input
               className="mt-1.5 h-[44px] w-full rounded-2xl border border-stone-200/90 bg-white/70 px-5 text-sm font-medium outline-none transition placeholder:text-stone-400 focus:border-orange-400 focus:bg-white focus:ring-4 focus:ring-orange-100"
-              onChange={(event) => setUsername(event.target.value)}
-              placeholder="请输入用户名"
-              type="text"
-              value={username}
+              disabled={isLoading}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="请输入邮箱"
+              type="email"
+              value={email}
             />
           </label>
 
           <label className="block">
-            <span className="text-[13px] font-black leading-4 text-stone-900">密码</span>
+            <span className="text-[13px] font-black leading-4 text-stone-900">
+              密码
+            </span>
             <span className="mt-1.5 flex h-[44px] items-center rounded-2xl border border-stone-200/90 bg-white/70 px-5 transition focus-within:border-orange-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-orange-100">
               <input
                 className="min-w-0 flex-1 bg-transparent text-sm font-medium outline-none placeholder:text-stone-400"
+                disabled={isLoading}
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder="请输入密码"
                 type={showPassword ? 'text' : 'password'}
@@ -164,14 +145,15 @@ const Login = () => {
             error ? 'visible' : 'invisible'
           }`}
         >
-          {error || '请输入用户名和密码'}
+          {error || '请输入邮箱和密码'}
         </p>
 
         <button
-          className="mt-2 h-[48px] w-full rounded-2xl bg-gradient-to-r from-orange-600 to-orange-500 text-lg font-black text-white shadow-[0_13px_26px_rgba(234,88,12,0.26)] transition hover:from-orange-500 hover:to-orange-400"
+          className="mt-2 h-[48px] w-full rounded-2xl bg-gradient-to-r from-orange-600 to-orange-500 text-lg font-black text-white shadow-[0_13px_26px_rgba(234,88,12,0.26)] transition hover:from-orange-500 hover:to-orange-400 disabled:cursor-not-allowed disabled:opacity-70"
+          disabled={isLoading}
           type="submit"
         >
-          登录
+          {isLoading ? '登录中...' : '登录'}
         </button>
 
         <div className="my-2.5 flex items-center gap-4 text-xs font-medium text-stone-400">

@@ -227,3 +227,12 @@ No-token access should return 401:
 ```powershell
 Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/pets"
 ```
+
+
+## Known Security Audit Note
+
+`npm audit --omit=dev` currently reports high severity vulnerabilities through `multer`, which is pulled in by `@nestjs/platform-express`.
+
+This project does not expose upload endpoints yet in Phase 2.
+
+The issue must be resolved before implementing Phase 6 Upload + Image Storage.

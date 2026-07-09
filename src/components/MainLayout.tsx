@@ -9,15 +9,19 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  ApiError,
+  clearAccessToken,
+  clearCurrentPetId,
+  getAccessToken,
+  getCurrentPetId,
+  setCurrentPetId,
+} from '../api/httpClient'
+import { backendPetToFrontendPet, listPets } from '../api/petApi'
 import { mockPet } from '../data/mockData'
 import type { Pet, PetStatus } from '../types'
-import {
-  getPetStatus,
-  getStorageItem,
-  setPetStatus as persistPetStatus,
-  setStorageItem,
-  STORAGE_KEYS,
-} from '../utils/storage'
+import { navigateTo } from '../utils/navigation'
+import { getPetStatus, setPetStatus as persistPetStatus } from '../utils/storage'
 
 type MainLayoutProps = {
   children: ReactNode
@@ -37,7 +41,9 @@ type MainTheme = {
 
 type MainPetContextValue = {
   ageText: string
+  isPetLoading: boolean
   pet: Pet
+  petError: string
   status: PetStatus
   theme: MainTheme
 }
@@ -223,12 +229,12 @@ export const useMainPetLayout = () => {
 }
 
 const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
-  const [pet, setPet] = useState(() =>
-    getStorageItem<Pet>(STORAGE_KEYS.pet, mockPet),
-  )
+  const [pet, setPet] = useState<Pet>(mockPet)
   const [status, setStatus] = useState<PetStatus>(() =>
     getPetStatus(pet.status),
   )
+  const [isPetLoading, setIsPetLoading] = useState(true)
+  const [petError, setPetError] = useState('')
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false)
   const [avatarError, setAvatarError] = useState('')
   const [isAvatarProcessing, setIsAvatarProcessing] = useState(false)
@@ -278,7 +284,6 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       }
 
       setPet(nextPet)
-      setStorageItem(STORAGE_KEYS.pet, nextPet)
       setAvatarLoadError(false)
     } catch (error) {
       setAvatarError(
@@ -299,6 +304,73 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       const image = new Image()
       image.src = src
     })
+  }, [])
+
+  useEffect(() => {
+    let isCancelled = false
+
+    const loadCurrentPet = async () => {
+      const token = getAccessToken()
+
+      if (!token) {
+        clearCurrentPetId()
+        navigateTo('/login')
+        return
+      }
+
+      setIsPetLoading(true)
+      setPetError('')
+
+      try {
+        const response = await listPets()
+
+        if (isCancelled) {
+          return
+        }
+
+        const pets = response.data.pets
+
+        if (pets.length === 0) {
+          clearCurrentPetId()
+          navigateTo('/create-pet')
+          return
+        }
+
+        const savedPetId = getCurrentPetId()
+        const currentPet =
+          pets.find((item) => item.id === savedPetId) ?? pets[0]
+        const nextPet = backendPetToFrontendPet(currentPet)
+        const nextStatus = nextPet.status
+
+        setCurrentPetId(currentPet.id)
+        setPet(nextPet)
+        setStatus(nextStatus)
+        persistPetStatus(nextStatus)
+      } catch (error) {
+        if (isCancelled) {
+          return
+        }
+
+        if (error instanceof ApiError && error.status === 401) {
+          clearAccessToken()
+          clearCurrentPetId()
+          navigateTo('/login')
+          return
+        }
+
+        setPetError('无法读取宠物信息，请稍后重试')
+      } finally {
+        if (!isCancelled) {
+          setIsPetLoading(false)
+        }
+      }
+    }
+
+    void loadCurrentPet()
+
+    return () => {
+      isCancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -330,11 +402,13 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
   const contextValue = useMemo(
     () => ({
       ageText,
+      isPetLoading,
       pet,
+      petError,
       status,
       theme,
     }),
-    [ageText, pet, status, theme],
+    [ageText, isPetLoading, pet, petError, status, theme],
   )
   const activeNavIndex = Math.max(
     0,

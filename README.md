@@ -189,3 +189,21 @@ public/
 **Dayan Qin**
 
 GitHub: [williamqdy](https://github.com/williamqdy)
+
+---
+
+## Phase 5 Backend Integration
+
+Phase 5 connects the existing front-end account and pet creation flow to the NestJS backend:
+
+- Login and Register call the backend Auth APIs.
+- CreatePet creates pets through the backend Pets API.
+- Home loads the current user's pets from the backend.
+- localStorage stores only `pet_memory_access_token` and `pet_memory_current_pet_id` for Auth/Pets.
+- Timeline, Album, Diary, and GrowthRecords still use demo/mock data until later backend phases.
+
+Front-end API base URL is configured with:
+
+```env
+VITE_API_BASE_URL=http://localhost:3000/api
+```

@@ -15,7 +15,6 @@ import type {
 import { getAlbumImage } from '../utils/albumImageDB'
 import type { AiReferenceImageView } from '../utils/aiReferenceImages'
 import {
-  AiReferenceUploadError,
   deleteAiReferenceImagesByMeta,
   getAiReferenceImageMetas,
   getAiReferenceUploadErrorMessage,
@@ -26,7 +25,6 @@ import { assignRandomPetModel, isValidPetModelUrl } from '../utils/petModels'
 import {
   getStorageItem,
   SESSION_STORAGE_KEYS,
-  setStorageItem,
   STORAGE_KEYS,
 } from '../utils/storage'
 
@@ -470,9 +468,6 @@ type PetWithModelReferenceFields = Pet & {
   modelReferenceImageUrl?: string
   modelReferenceImages?: Array<AiReferenceImageMeta | string>
 }
-
-const readLatestHomePet = (fallbackPet: Pet) =>
-  getStorageItem<Pet>(STORAGE_KEYS.pet, fallbackPet)
 
 const getSavedPetModelUrl = (pet: Pet) => {
   const modelUrl = (pet as PetWithModelReferenceFields).aiModelUrl?.trim()
@@ -1070,8 +1065,15 @@ const ActivityRecordPopover = ({
 )
 
 const Home = () => {
-  const { ageText, pet: layoutPet, status, theme } = useMainPetLayout()
-  const [homePet, setHomePet] = useState(() => readLatestHomePet(layoutPet))
+  const {
+    ageText,
+    isPetLoading,
+    pet: layoutPet,
+    petError,
+    status,
+    theme,
+  } = useMainPetLayout()
+  const [homePet, setHomePet] = useState(layoutPet)
   const pet = homePet
   const isMemorial = status === 'memorial'
   const currentSpecies = getPetDietSpecies(pet)
@@ -1141,7 +1143,7 @@ const Home = () => {
 
   useEffect(() => {
     let isCancelled = false
-    const latestPet = readLatestHomePet(layoutPet)
+    const latestPet = layoutPet
 
     setHomePet(latestPet)
     setAiReferenceImages([])
@@ -1191,9 +1193,6 @@ const Home = () => {
       )
       setIsAiReferenceHydrated(true)
 
-      if (JSON.stringify(hydratedPet) !== JSON.stringify(latestPet)) {
-        setStorageItem(STORAGE_KEYS.pet, hydratedPet)
-      }
     }
 
     void hydrateAiReferenceImages()
@@ -1387,13 +1386,8 @@ const Home = () => {
       ),
     }
 
-    try {
-      setHomePet(nextPet)
-      setAiReferenceImages(images)
-      setStorageItem(STORAGE_KEYS.pet, nextPet)
-    } catch {
-      throw new AiReferenceUploadError('storage-failed')
-    }
+    setHomePet(nextPet)
+    setAiReferenceImages(images)
   }
 
   const handleGenerationComplete = () => {
@@ -1408,7 +1402,6 @@ const Home = () => {
     }
 
     setHomePet(nextPet)
-    setStorageItem(STORAGE_KEYS.pet, nextPet)
     setIsGenerationModalOpen(false)
     setIsAiReferencePanelOpen(false)
   }
@@ -1480,6 +1473,30 @@ const Home = () => {
     } catch (error) {
       setAiReferenceError(getAiReferenceUploadErrorMessage(error))
     }
+  }
+
+  if (isPetLoading || petError) {
+    return (
+      <div
+        className="relative flex h-full items-center justify-center bg-transparent px-7 py-4"
+        data-home-content="true"
+      >
+        <div className="rounded-[24px] border border-white/70 bg-white/86 px-8 py-5 text-center shadow-[0_18px_44px_rgba(116,72,28,0.10)]">
+          <p className={`text-sm font-black ${theme.primary}`}>
+            {petError || '正在读取宠物信息...'}
+          </p>
+          {petError ? (
+            <button
+              className={`mt-4 h-10 rounded-full px-6 text-sm font-black text-white ${theme.primaryBg}`}
+              onClick={() => window.location.reload()}
+              type="button"
+            >
+              重新加载
+            </button>
+          ) : null}
+        </div>
+      </div>
+    )
   }
 
   return (

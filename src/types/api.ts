@@ -1,0 +1,48 @@
+export type ApiResponse<T> = {
+  data: T
+  message?: string
+}
+
+export type AuthUser = {
+  id: string
+  email: string
+  name?: string | null
+  createdAt: string
+}
+
+export type AuthResponse = {
+  user: AuthUser
+  accessToken: string
+}
+
+export type BackendPetStatus = 'living' | 'memorial'
+
+export type BackendPet = {
+  id: string
+  userId: string
+  name: string
+  species: string
+  breed?: string | null
+  gender?: string | null
+  birthday?: string | null
+  arrivalDate?: string | null
+  memorialDate?: string | null
+  status: BackendPetStatus
+  avatarUrl?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreatePetInput = {
+  name: string
+  species: string
+  breed?: string
+  gender?: string
+  birthday?: string
+  arrivalDate?: string
+  memorialDate?: string
+  status?: BackendPetStatus
+  avatarUrl?: string
+}
+
+export type UpdatePetInput = Partial<CreatePetInput>
