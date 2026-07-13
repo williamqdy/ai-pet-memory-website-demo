@@ -17,7 +17,8 @@ import {
   getCurrentPetId,
   setCurrentPetId,
 } from '../api/httpClient'
-import { backendPetToFrontendPet, listPets } from '../api/petApi'
+import { backendPetToFrontendPet, listPets, updatePet } from '../api/petApi'
+import { uploadImage } from '../api/uploadApi'
 import { mockPet } from '../data/mockData'
 import type { Pet, PetStatus } from '../types'
 import { navigateTo } from '../utils/navigation'
@@ -98,86 +99,24 @@ const mainHeaderImageStyles: Record<
   },
 }
 
-const avatarImageTypes = new Set(['image/jpeg', 'image/png', 'image/webp'])
+const avatarImageTypes = new Set([
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+])
 const avatarMaxSizeBytes = 10 * 1024 * 1024
 
-class AvatarImageError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'AvatarImageError'
-  }
-}
+let pendingPetListRequest: ReturnType<typeof listPets> | null = null
 
-const readFileAsDataUrl = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-
-    reader.onerror = () =>
-      reject(new AvatarImageError('头像处理失败，请换一张图片再试'))
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '')
-
-      if (!dataUrl) {
-        reject(new AvatarImageError('头像处理失败，请换一张图片再试'))
-        return
-      }
-
-      resolve(dataUrl)
-    }
-    reader.readAsDataURL(file)
-  })
-
-const loadAvatarImage = (dataUrl: string) =>
-  new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image()
-
-    image.onerror = () =>
-      reject(new AvatarImageError('头像处理失败，请换一张图片再试'))
-    image.onload = () => resolve(image)
-    image.src = dataUrl
-  })
-
-const compressAvatarImage = async (file: File) => {
-  if (!avatarImageTypes.has(file.type)) {
-    throw new AvatarImageError('请上传 JPG、PNG 或 WEBP 格式的图片')
+const listPetsWithRequestDedupe = () => {
+  if (!pendingPetListRequest) {
+    pendingPetListRequest = listPets().finally(() => {
+      pendingPetListRequest = null
+    })
   }
 
-  if (file.size > avatarMaxSizeBytes) {
-    throw new AvatarImageError('头像图片不能超过 10MB')
-  }
-
-  try {
-    const dataUrl = await readFileAsDataUrl(file)
-    const image = await loadAvatarImage(dataUrl)
-    const maxSide = 512
-    const sourceWidth = image.naturalWidth || image.width
-    const sourceHeight = image.naturalHeight || image.height
-    const scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight))
-    const width = Math.max(1, Math.round(sourceWidth * scale))
-    const height = Math.max(1, Math.round(sourceHeight * scale))
-    const canvas = document.createElement('canvas')
-
-    canvas.width = width
-    canvas.height = height
-
-    const context = canvas.getContext('2d')
-
-    if (!context) {
-      throw new AvatarImageError('头像处理失败，请换一张图片再试')
-    }
-
-    context.fillStyle = '#fff'
-    context.fillRect(0, 0, width, height)
-    context.drawImage(image, 0, 0, width, height)
-
-    return canvas.toDataURL('image/jpeg', 0.82)
-  } catch (error) {
-    if (error instanceof AvatarImageError) {
-      throw error
-    }
-
-    throw new AvatarImageError('头像处理失败，请换一张图片再试')
-  }
+  return pendingPetListRequest
 }
 
 const mainNavItems = [
@@ -273,25 +212,51 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       return
     }
 
+    if (!avatarImageTypes.has(file.type)) {
+      setAvatarError('请选择 JPG、PNG、WEBP 或 GIF 格式的图片')
+      return
+    }
+
+    if (file.size > avatarMaxSizeBytes) {
+      setAvatarError('头像图片不能超过 10MB')
+      return
+    }
+
     setAvatarError('')
     setIsAvatarProcessing(true)
 
-    try {
-      const compressedAvatar = await compressAvatarImage(file)
-      const nextPet = {
-        ...pet,
-        avatar: compressedAvatar,
-      }
+    const previousPet = pet
+    const previewUrl = URL.createObjectURL(file)
 
-      setPet(nextPet)
+    setPet({
+      ...previousPet,
+      avatar: previewUrl,
+    })
+    setAvatarLoadError(false)
+
+    let uploadedAvatarUrl = ''
+
+    try {
+      const uploadResponse = await uploadImage(file, previousPet.id)
+      uploadedAvatarUrl = uploadResponse.data.file.url
+      const updateResponse = await updatePet(previousPet.id, {
+        avatarUrl: uploadedAvatarUrl,
+      })
+      const updatedPet = backendPetToFrontendPet(updateResponse.data.pet)
+
+      setPet(updatedPet)
+      setStatus(updatedPet.status)
+      persistPetStatus(updatedPet.status)
+    } catch {
+      setPet(previousPet)
       setAvatarLoadError(false)
-    } catch (error) {
       setAvatarError(
-        error instanceof AvatarImageError
-          ? error.message
-          : '头像处理失败，请换一张图片再试',
+        uploadedAvatarUrl
+          ? '头像更新失败，请稍后再试'
+          : '头像上传失败，请稍后再试',
       )
     } finally {
+      URL.revokeObjectURL(previewUrl)
       setIsAvatarProcessing(false)
     }
   }
@@ -322,7 +287,7 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       setPetError('')
 
       try {
-        const response = await listPets()
+        const response = await listPetsWithRequestDedupe()
 
         if (isCancelled) {
           return
@@ -633,7 +598,7 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
         </div>
       </main>
       <input
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/jpeg,image/png,image/webp,image/gif"
         className="hidden"
         onChange={handleAvatarFileChange}
         ref={avatarInputRef}

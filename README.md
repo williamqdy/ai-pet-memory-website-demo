@@ -207,3 +207,14 @@ Front-end API base URL is configured with:
 ```env
 VITE_API_BASE_URL=http://localhost:3000/api
 ```
+
+## Phase 6 Upload Integration
+
+Phase 6 adds real image upload for the CreatePet avatar flow:
+
+- `POST /api/uploads/image` uploads an avatar image to the NestJS backend.
+- Uploaded files are stored locally under `backend/uploads` for development.
+- Uploaded file metadata is stored in PostgreSQL.
+- CreatePet sends the returned image URL as `avatarUrl` when creating a pet.
+- localStorage does not store base64 image data or full image files.
+- Album, Timeline, Diary, GrowthRecords, and AI upload flows are not backend-integrated in this phase.

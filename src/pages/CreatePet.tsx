@@ -10,6 +10,7 @@ import type {
 } from '../types'
 import { createPet } from '../api/petApi'
 import { getAccessToken, setCurrentPetId } from '../api/httpClient'
+import { uploadImage } from '../api/uploadApi'
 import AIModelGenerationModal from '../components/AIModelGenerationModal'
 import PetModelViewer from '../components/PetModelViewer'
 import { navigateTo } from '../utils/navigation'
@@ -585,6 +586,7 @@ const CreatePet = () => {
   const [arrivalDate, setArrivalDate] = useState(getToday())
   const [memorialDate, setMemorialDate] = useState('')
   const [avatarPreview, setAvatarPreview] = useState('')
+  const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const [modelReferenceImages, setModelReferenceImages] = useState<
     AiReferenceImageView[]
   >([])
@@ -611,6 +613,16 @@ const CreatePet = () => {
       navigateTo('/login')
     }
   }, [])
+
+  useEffect(() => {
+    if (!avatarPreview.startsWith('blob:')) {
+      return undefined
+    }
+
+    return () => {
+      URL.revokeObjectURL(avatarPreview)
+    }
+  }, [avatarPreview])
 
   const breeds = petType === 'cat' ? catBreeds : dogBreeds
   const selectedDate = status === 'active' ? arrivalDate : memorialDate
@@ -701,11 +713,13 @@ const CreatePet = () => {
 
   const handleAvatarChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
+    event.target.value = ''
 
     if (!file) {
       return
     }
 
+    setAvatarFile(file)
     setAvatarPreview(URL.createObjectURL(file))
   }
 
@@ -866,9 +880,11 @@ const CreatePet = () => {
     setIsCreatingPet(true)
 
     try {
-      const avatarUrl = /^https?:\/\//.test(avatarPreview)
-        ? avatarPreview
-        : undefined
+      const avatarUrl = avatarFile
+        ? (await uploadImage(avatarFile)).data.file.url
+        : /^https?:\/\//.test(avatarPreview)
+          ? avatarPreview
+          : undefined
       const response = await createPet({
         arrivalDate: pet.arrivalDate || undefined,
         avatarUrl,
@@ -885,7 +901,11 @@ const CreatePet = () => {
       setPetStatus(status)
       navigateTo('/home')
     } catch {
-      setCreatePetError('创建宠物失败，请稍后再试')
+      setCreatePetError(
+        avatarFile
+          ? '头像上传或宠物创建失败，请稍后再试'
+          : '创建宠物失败，请稍后再试',
+      )
     } finally {
       setIsCreatingPet(false)
     }

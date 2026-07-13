@@ -46,3 +46,13 @@ export type CreatePetInput = {
 }
 
 export type UpdatePetInput = Partial<CreatePetInput>
+
+export type UploadedFileMeta = {
+  id: string
+  url: string
+  originalName: string
+  filename: string
+  mimeType: string
+  size: number
+  storageType: string
+}

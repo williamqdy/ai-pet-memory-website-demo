@@ -13,32 +13,58 @@ enum PetStatus {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String?
-  name         String?
-  pets         Pet[]
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String?
+  name          String?
+  pets          Pet[]
+  uploadedFiles UploadedFile[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 }
 
 model Pet {
-  id           String    @id @default(cuid())
-  userId       String
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String @id @default(cuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  name         String
-  species      String
-  breed        String?
-  gender       String?
-  birthday     DateTime?
-  arrivalDate  DateTime?
-  memorialDate DateTime?
-  status       PetStatus @default(living)
-  avatarUrl    String?
+  name          String
+  species       String
+  breed         String?
+  gender        String?
+  birthday      DateTime?
+  arrivalDate   DateTime?
+  memorialDate  DateTime?
+  status        PetStatus      @default(living)
+  avatarUrl     String?
+  uploadedFiles UploadedFile[]
 
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@index([userId])
+}
+
+model UploadedFile {
+  id     String  @id @default(cuid())
+  userId String
+  petId  String?
+
+  originalName String
+  filename     String
+  mimeType     String
+  size         Int
+  url          String
+  storageKey   String @unique
+  storageType  String @default("local")
+
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pet  Pet? @relation(fields: [petId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([petId])
+  @@index([userId, createdAt])
+  @@index([petId, createdAt])
 }

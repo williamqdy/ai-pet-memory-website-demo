@@ -229,10 +229,48 @@ Invoke-RestMethod -Method Get -Uri "http://localhost:3000/api/pets"
 ```
 
 
-## Known Security Audit Note
+## Phase 6 - Upload + Image Storage
 
-`npm audit --omit=dev` currently reports high severity vulnerabilities through `multer`, which is pulled in by `@nestjs/platform-express`.
+Local image upload has been added for development.
 
-This project does not expose upload endpoints yet in Phase 2.
+Implemented in Phase 6:
 
-The issue must be resolved before implementing Phase 6 Upload + Image Storage.
+- Protected image upload endpoint: `POST /api/uploads/image`
+- Uploaded files are saved under `backend/uploads`
+- Static uploaded files are served from `/uploads`
+- Uploaded file metadata is saved to PostgreSQL in `UploadedFile`
+- `UploadedFile.storageKey` is unique
+- `UploadedFile` includes indexes for `userId`, `petId`, `userId + createdAt`, and `petId + createdAt`
+- CreatePet avatar upload uses the backend upload API before pet creation
+
+Upload environment variables:
+
+```env
+UPLOAD_DIR="./uploads"
+MAX_FILE_SIZE_MB=10
+PUBLIC_UPLOAD_BASE_URL="http://localhost:3000/uploads"
+```
+
+Upload endpoint:
+
+```txt
+POST /api/uploads/image
+```
+
+The endpoint requires JWT authentication and accepts `multipart/form-data` with field name `file`.
+
+Supported image MIME types:
+
+- `image/jpeg`
+- `image/png`
+- `image/webp`
+- `image/gif`
+
+Real cloud storage is intentionally not implemented yet. The current storage provider is local only, behind `StorageService`, so later phases can replace it with Cloudflare R2, Supabase Storage, Tencent COS, or S3-compatible storage.
+
+Uploaded local files are ignored by Git via `backend/uploads/`.
+
+Multer dependency note:
+
+- Current Nest platform package uses `multer@2.1.1`.
+- No broad dependency override was needed in this phase.

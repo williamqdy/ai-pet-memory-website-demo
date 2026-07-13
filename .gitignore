@@ -12,6 +12,7 @@ node_modules
 backend/.env
 backend/node_modules
 backend/dist
+backend/uploads/
 
 dist
 dist-ssr

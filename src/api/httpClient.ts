@@ -1,6 +1,6 @@
 const fallbackApiBaseUrl = 'http://localhost:3000/api'
 
-const getApiBaseUrl = () => {
+export const getApiBaseUrl = () => {
   const envBaseUrl = import.meta.env.VITE_API_BASE_URL as string | undefined
   return (envBaseUrl || fallbackApiBaseUrl).replace(/\/+$/, '')
 }
@@ -94,6 +94,38 @@ export const apiRequest = async <T>(
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     ...options,
     body: hasBody ? JSON.stringify(options.body) : undefined,
+    headers,
+  })
+  const contentType = response.headers.get('content-type') || ''
+  const payload = contentType.includes('application/json')
+    ? await response.json().catch(() => null)
+    : null
+
+  if (!response.ok) {
+    throw new ApiError(
+      getErrorMessage(payload, '请求失败，请稍后再试'),
+      response.status,
+    )
+  }
+
+  return payload as T
+}
+
+export const apiFormRequest = async <T>(
+  path: string,
+  formData: FormData,
+  options: Omit<RequestInit, 'body'> = {},
+): Promise<T> => {
+  const headers = new Headers(options.headers)
+  const token = getAccessToken()
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    ...options,
+    body: formData,
     headers,
   })
   const contentType = response.headers.get('content-type') || ''
