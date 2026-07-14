@@ -39,6 +39,7 @@ model Pet {
   avatarUrl        String?
   uploadedFiles    UploadedFile[]
   timelineEvents   TimelineEvent[]
+  albumPhotos      AlbumPhoto[]
   timelineSeededAt DateTime?
 
   createdAt DateTime @default(now())
@@ -65,6 +66,7 @@ model UploadedFile {
   user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   pet            Pet?            @relation(fields: [petId], references: [id], onDelete: SetNull)
   timelineEvents TimelineEvent[]
+  albumPhoto     AlbumPhoto?
 
   @@index([userId])
   @@index([petId])
@@ -91,4 +93,22 @@ model TimelineEvent {
   @@unique([petId, clientRequestId])
   @@index([petId, status, date])
   @@index([uploadedFileId])
+}
+
+model AlbumPhoto {
+  id              String    @id @default(cuid())
+  petId           String
+  date            DateTime  @db.Date
+  note            String?
+  status          PetStatus
+  uploadedFileId  String    @unique
+  clientRequestId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  pet          Pet          @relation(fields: [petId], references: [id], onDelete: Cascade)
+  uploadedFile UploadedFile @relation(fields: [uploadedFileId], references: [id], onDelete: Restrict)
+
+  @@unique([petId, clientRequestId])
+  @@index([petId, status, date])
 }

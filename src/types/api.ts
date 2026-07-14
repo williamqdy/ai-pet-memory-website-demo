@@ -83,3 +83,30 @@ export type CreateTimelineEventInput = {
 export type UpdateTimelineEventInput = Partial<
   Omit<CreateTimelineEventInput, 'clientRequestId'>
 >
+
+export type BackendAlbumPhoto = {
+  id: string
+  petId: string
+  date: string
+  note?: string | null
+  status: BackendPetStatus
+  uploadedFileId: string
+  clientRequestId?: string | null
+  imageUrl: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateAlbumPhotoInput = {
+  date: string
+  note?: string
+  status: BackendPetStatus
+  uploadedFileId: string
+  clientRequestId: string
+}
+
+export type UpdateAlbumPhotoInput = Partial<
+  Omit<CreateAlbumPhotoInput, 'note' | 'uploadedFileId' | 'clientRequestId'>
+> & {
+  note?: string | null
+}

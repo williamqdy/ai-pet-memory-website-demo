@@ -1,6 +1,5 @@
 import { mockPet } from '../data/mockData'
 import type { GrowthRecord, Pet, PetType, TimelineEvent } from '../types'
-import { clearAlbumImages } from './albumImageDB'
 import { getStorageItem, setStorageItem, STORAGE_KEYS } from './storage'
 
 const timelineDeletedEventIdsKey = 'petMemory:timelineDeletedEventIds'
@@ -277,9 +276,7 @@ export const seedTimelineDemoData = (petType: PetType, petId: string) => {
 }
 
 export const seedAlbumDemoData = () => {
-  setStorageItem(STORAGE_KEYS.albumPhotos, [])
   resetAlbumSessionState()
-  void clearAlbumImages().catch(() => undefined)
 }
 
 export const seedGrowthRecordsDemoData = (petType: PetType, petId: string) => {

@@ -1,23 +1,28 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  backendAlbumPhotoToFrontend,
+  createAlbumPhoto,
+  deleteAlbumPhoto as deleteAlbumPhotoRequest,
+  listAlbumPhotos,
+  updateAlbumPhoto,
+} from '../api/albumApi'
+import { frontendStatusToBackendStatus } from '../api/petApi'
+import { uploadImage } from '../api/uploadApi'
 import { useMainPetLayout } from '../components/MainLayout'
 import type { AlbumPhoto, PetStatus } from '../types'
-import {
-  deleteAlbumImage,
-  getAlbumImage,
-  saveAlbumImage,
-} from '../utils/albumImageDB'
 import {
   compressImage,
   ImageCompressionError,
 } from '../utils/imageCompression'
-import { getStorageItem, setStorageItem, STORAGE_KEYS } from '../utils/storage'
 
 type StoredAlbumPhoto = AlbumPhoto & {
+  clientRequestId?: string
   createdAt?: string
-  imageId?: string
   isFavorite?: boolean
   title?: string
+  updatedAt?: string
+  uploadedFileId?: string
 }
 
 type AlbumDisplayPhoto = {
@@ -32,10 +37,12 @@ type AlbumDisplayPhoto = {
 }
 
 type SelectedUploadPhoto = {
+  clientRequestId: string
   fileName: string
   id: string
   image: string
   mimeType: string
+  uploadedFileId?: string
 }
 
 type UploadDraft = {
@@ -216,10 +223,7 @@ const examplePhotos: Record<PetStatus, AlbumDisplayPhoto[]> = {
   ],
 }
 
-const readAlbumPhotos = () =>
-  getStorageItem<StoredAlbumPhoto[]>(STORAGE_KEYS.albumPhotos, [])
-
-const albumImageSourceCache: Record<string, string> = {}
+const readAlbumPhotos = (): StoredAlbumPhoto[] => []
 
 const getAlbumCarouselStorageKey = (status: PetStatus) =>
   `petMemory:albumCarouselIndex:${status}`
@@ -294,17 +298,13 @@ const setStoredHiddenExampleIds = (status: PetStatus, ids: string[]) => {
 }
 
 const isUserUploadedPhoto = (photo: StoredAlbumPhoto) =>
-  photo.id.startsWith('album-upload-') &&
-  (Boolean(photo.imageId) || isValidAlbumImageSource(photo.image))
+  Boolean(photo.uploadedFileId) && isValidAlbumImageSource(photo.image)
 
 const isValidAlbumImageSource = (image?: string) => {
   const source = image?.trim() ?? ''
 
   return source.length > 0 && source !== 'undefined' && source !== 'null'
 }
-
-const isLegacyDataUrlPhoto = (photo: StoredAlbumPhoto) =>
-  !photo.imageId && photo.image.startsWith('data:image/')
 
 const getTodayValue = () => {
   const today = new Date()
@@ -393,6 +393,45 @@ const getImageProcessingErrorMessage = (error: unknown) => {
   }
 
   return '照片处理失败，请换一张照片再试'
+}
+
+const albumLoadRequests = new Map<string, Promise<StoredAlbumPhoto[]>>()
+
+const loadAlbumPhotos = (petId: string) => {
+  const pending = albumLoadRequests.get(petId)
+  if (pending) return pending
+
+  const request = listAlbumPhotos(petId)
+    .then((response) =>
+      response.data.photos.map((photo) => backendAlbumPhotoToFrontend(photo)),
+    )
+    .finally(() => albumLoadRequests.delete(petId))
+
+  albumLoadRequests.set(petId, request)
+  return request
+}
+
+const createClientRequestId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+        const random = Math.floor(Math.random() * 16)
+        const value = character === 'x' ? random : (random & 0x3) | 0x8
+        return value.toString(16)
+      })
+
+const compressedPhotoToFile = async (photo: SelectedUploadPhoto) => {
+  const response = await fetch(photo.image)
+  const blob = await response.blob()
+  const file = new File([blob], photo.fileName || 'album-photo.jpg', {
+    type: photo.mimeType || blob.type || 'image/jpeg',
+  })
+
+  if (file.size > 10 * 1024 * 1024) {
+    throw new Error('compressed-file-too-large')
+  }
+
+  return file
 }
 
 const HeartIcon = ({ className }: { className: string }) => (
@@ -534,17 +573,14 @@ const PhotoSkeleton = ({ className = '', tone }: PhotoSkeletonProps) => (
 )
 
 const Album = () => {
-  const { pet, status } = useMainPetLayout()
+  const { isPetLoading, pet, petError, status } = useMainPetLayout()
   const isMemorial = status === 'memorial'
   const tone = albumTones[status]
   const [photos, setPhotos] = useState<StoredAlbumPhoto[]>(readAlbumPhotos)
-  const [imageSources, setImageSources] = useState<Record<string, string>>(
-    () => ({ ...albumImageSourceCache }),
-  )
-  const [hasHydratedAlbum, setHasHydratedAlbum] = useState(true)
-  const [hasResolvedAlbumImages, setHasResolvedAlbumImages] = useState(
-    () => !readAlbumPhotos().some(isUserUploadedPhoto),
-  )
+  const [hasHydratedAlbum, setHasHydratedAlbum] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isCarouselPaused, setIsCarouselPaused] = useState(false)
+  const [pageError, setPageError] = useState('')
   const [carouselIndexes, setCarouselIndexes] = useState(
     getInitialCarouselIndexes,
   )
@@ -570,6 +606,7 @@ const Album = () => {
   const photoClickTimerRef = useRef<number | null>(null)
   const actionPopoverRef = useRef<AlbumActionPopover | null>(null)
   const suppressNextPhotoClickRef = useRef(false)
+  const saveInFlightRef = useRef(false)
 
   const realPhotos = useMemo(
     () =>
@@ -580,20 +617,11 @@ const Album = () => {
               return false
             }
 
-            if (photo.imageId) {
-              return isValidAlbumImageSource(imageSources[photo.id])
-            }
-
             return isValidAlbumImageSource(photo.image)
           })
-          .map((photo) =>
-            normalizeRealPhoto(
-              photo,
-              photo.imageId ? imageSources[photo.id] : photo.image,
-            ),
-          ),
+          .map((photo) => normalizeRealPhoto(photo, photo.image)),
       ),
-    [imageSources, photos, status],
+    [photos, status],
   )
   const visibleExamplePhotos = useMemo(
     () =>
@@ -602,9 +630,8 @@ const Album = () => {
       ),
     [hiddenExamplePhotoIds, status],
   )
-  const isExampleMode =
-    hasHydratedAlbum && hasResolvedAlbumImages && realPhotos.length === 0
-  const isAlbumLoading = !hasHydratedAlbum || !hasResolvedAlbumImages
+  const isExampleMode = hasHydratedAlbum && realPhotos.length === 0
+  const isAlbumLoading = !hasHydratedAlbum
   const displayPhotos = isExampleMode ? visibleExamplePhotos : realPhotos
   const carouselIndex = carouselIndexes[status] ?? 0
   const safeCarouselIndex = getSafeCarouselIndex(
@@ -620,24 +647,18 @@ const Album = () => {
     hasRenderedAlbumImagesRef.current
   const smallPhotos =
     featuredPhoto && displayPhotos.length > 1
-      ? displayPhotos.filter((photo) => photo.id !== featuredPhoto.id).slice(0, 5)
+      ? displayPhotos.filter((photo) => photo.id !== featuredPhoto.id).slice(0, 4)
       : []
-  const extraPhotos =
-    featuredPhoto && displayPhotos.length > 6
-      ? displayPhotos.filter(
-          (photo) =>
-            photo.id !== featuredPhoto.id &&
-            !smallPhotos.some((smallPhoto) => smallPhoto.id === photo.id),
-        )
-      : []
+  const thumbnailGridClass =
+    smallPhotos.length === 1
+      ? 'grid-cols-1 grid-rows-1'
+      : smallPhotos.length === 2
+        ? 'grid-cols-1 grid-rows-2'
+        : 'grid-cols-2 grid-rows-2'
   const editingPhoto = editingPhotoId
     ? photos.find((photo) => photo.id === editingPhotoId) ?? null
     : null
-  const editingPhotoSource = editingPhoto
-    ? editingPhoto.imageId
-      ? imageSources[editingPhoto.id]
-      : editingPhoto.image
-    : editingExamplePhoto?.image ?? ''
+  const editingPhotoSource = editingPhoto?.image ?? editingExamplePhoto?.image ?? ''
   const setCarouselIndexForCurrentStatus = (
     nextIndex:
       | number
@@ -663,8 +684,41 @@ const Album = () => {
   }, [actionPopover])
 
   useEffect(() => {
-    setHasHydratedAlbum(true)
-  }, [photos])
+    let isCurrent = true
+
+    if (petError) {
+      setHasHydratedAlbum(true)
+      setPageError(petError)
+      return () => {
+        isCurrent = false
+      }
+    }
+
+    if (isPetLoading || pet.id === 'pet-naitang') {
+      setHasHydratedAlbum(false)
+      setPageError('')
+      return () => {
+        isCurrent = false
+      }
+    }
+
+    setHasHydratedAlbum(false)
+    setPageError('')
+    void loadAlbumPhotos(pet.id)
+      .then((loadedPhotos) => {
+        if (isCurrent) setPhotos(loadedPhotos)
+      })
+      .catch(() => {
+        if (isCurrent) setPageError('相册加载失败，请稍后重试')
+      })
+      .finally(() => {
+        if (isCurrent) setHasHydratedAlbum(true)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [isPetLoading, pet.id, petError])
 
   useEffect(() => {
     setIsDrawerOpen(false)
@@ -687,140 +741,6 @@ const Album = () => {
     [],
   )
 
-  useEffect(() => {
-    let isCancelled = false
-    const userPhotos = photos.filter(isUserUploadedPhoto)
-
-    if (userPhotos.length === 0) {
-      setHasResolvedAlbumImages(true)
-      return () => {
-        isCancelled = true
-      }
-    }
-
-    setHasResolvedAlbumImages(false)
-
-    const loadStoredAlbumImages = async () => {
-      try {
-        const entries = await Promise.all(
-          userPhotos.map(async (photo) => {
-            if (!photo.imageId) {
-              return isValidAlbumImageSource(photo.image)
-                ? ([photo.id, photo.image] as const)
-                : null
-            }
-
-            try {
-              const imageRecord = await getAlbumImage(photo.imageId)
-              const storedImage = imageRecord?.dataUrl
-
-              if (isValidAlbumImageSource(storedImage)) {
-                return [photo.id, storedImage] as const
-              }
-            } catch {
-              return isValidAlbumImageSource(photo.image)
-                ? ([photo.id, photo.image] as const)
-                : null
-            }
-
-            return isValidAlbumImageSource(photo.image)
-              ? ([photo.id, photo.image] as const)
-              : null
-          }),
-        )
-
-        if (isCancelled) {
-          return
-        }
-
-        const loadedSources = Object.fromEntries(
-          entries.filter(Boolean) as Array<[string, string]>,
-        )
-
-        Object.assign(albumImageSourceCache, loadedSources)
-        setImageSources((currentSources) => ({
-          ...currentSources,
-          ...loadedSources,
-        }))
-      } finally {
-        if (!isCancelled) {
-          setHasResolvedAlbumImages(true)
-        }
-      }
-    }
-
-    void loadStoredAlbumImages()
-
-    return () => {
-      isCancelled = true
-    }
-  }, [photos])
-
-  useEffect(() => {
-    let isCancelled = false
-
-    const migrateLegacyAlbumImages = async () => {
-      const legacyPhotos = photos.filter(isLegacyDataUrlPhoto)
-
-      if (legacyPhotos.length === 0) {
-        return
-      }
-
-      const migratedPhotos = await Promise.all(
-        legacyPhotos.map(async (photo) => {
-          const imageId = `album-image-${photo.id}`
-          const mimeType =
-            photo.image.match(/^data:([^;]+)/)?.[1] ?? 'image/jpeg'
-
-          try {
-            await saveAlbumImage({
-              createdAt: photo.createdAt || new Date().toISOString(),
-              dataUrl: photo.image,
-              imageId,
-              mimeType,
-            })
-
-            return {
-              ...photo,
-              image: '',
-              imageId,
-            }
-          } catch {
-            return photo
-          }
-        }),
-      )
-
-      if (isCancelled) {
-        return
-      }
-
-      const migratedById = new Map(
-        migratedPhotos
-          .filter((photo) => photo.imageId)
-          .map((photo) => [photo.id, photo]),
-      )
-
-      if (migratedById.size === 0) {
-        return
-      }
-
-      const nextPhotos = photos.map((photo) => migratedById.get(photo.id) ?? photo)
-
-      try {
-        setStorageItem(STORAGE_KEYS.albumPhotos, nextPhotos)
-        setPhotos(nextPhotos)
-      } catch {
-        // Keep legacy data visible if compacting localStorage is unavailable.
-      }
-    }
-
-    void migrateLegacyAlbumImages()
-
-    return () => {
-      isCancelled = true
-    }
-  }, [photos])
 
   useEffect(() => {
     if (displayPhotos.length === 0) {
@@ -835,7 +755,7 @@ const Album = () => {
   }, [carouselIndex, displayPhotos.length, safeCarouselIndex, status])
 
   useEffect(() => {
-    if (isAlbumLoading || displayPhotos.length <= 1) {
+    if (isAlbumLoading || isCarouselPaused || displayPhotos.length <= 1) {
       return undefined
     }
 
@@ -848,7 +768,7 @@ const Album = () => {
     return () => window.clearInterval(timer)
     // Recreate the timer when status changes; the helper captures that status.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [displayPhotos.length, isAlbumLoading, status])
+  }, [displayPhotos.length, isAlbumLoading, isCarouselPaused, status])
 
   useEffect(() => {
     if (!isAlbumLoading && featuredPhoto) {
@@ -1054,6 +974,33 @@ const Album = () => {
     }, photoClickDelayMs)
   }
 
+  const handleThumbnailClick = (
+    photo: AlbumDisplayPhoto,
+    event: React.MouseEvent<HTMLElement>,
+  ) => {
+    event.stopPropagation()
+
+    if (event.detail >= 2) {
+      clearPendingPhotoClick()
+      suppressNextPhotoClickRef.current = false
+      openPhotoActionPopover(photo, event.clientX, event.clientY)
+      return
+    }
+
+    const photoIndex = displayPhotos.findIndex(
+      (currentPhoto) => currentPhoto.id === photo.id,
+    )
+
+    if (photoIndex < 0) {
+      return
+    }
+
+    clearPendingPhotoClick()
+    actionPopoverRef.current = null
+    setActionPopover(null)
+    setCarouselIndexForCurrentStatus(photoIndex)
+  }
+
   const deletePhoto = async (photo: AlbumDisplayPhoto) => {
     if (photo.isExample) {
       setHiddenExamplePhotoIds((currentIdsByStatus) => {
@@ -1090,25 +1037,15 @@ const Album = () => {
       return
     }
 
-    const nextPhotos = photos.filter((photo) => photo.id !== photoId)
-
     try {
-      setStorageItem(STORAGE_KEYS.albumPhotos, nextPhotos)
-      setPhotos(nextPhotos)
+      setPageError('')
+      await deleteAlbumPhotoRequest(pet.id, photoId)
     } catch {
+      setPageError('删除失败，请稍后重试')
       return
     }
-
-    if (photoToDelete.imageId) {
-      void deleteAlbumImage(photoToDelete.imageId).catch(() => undefined)
-    }
-
-    delete albumImageSourceCache[photoId]
-    setImageSources((currentSources) => {
-      const nextSources = { ...currentSources }
-      delete nextSources[photoId]
-      return nextSources
-    })
+    const nextPhotos = photos.filter((currentPhoto) => currentPhoto.id !== photoId)
+    setPhotos(nextPhotos)
 
     if (selectedAlbumPhoto?.id === photoId) {
       setSelectedAlbumPhoto(null)
@@ -1119,7 +1056,8 @@ const Album = () => {
     }
 
     const nextStatusPhotoCount = nextPhotos.filter(
-      (photo) => photo.status === status && isUserUploadedPhoto(photo),
+      (currentPhoto) =>
+        currentPhoto.status === status && isUserUploadedPhoto(currentPhoto),
     ).length
 
     setCarouselIndexForCurrentStatus(
@@ -1145,6 +1083,7 @@ const Album = () => {
 
           return {
             photo: {
+              clientRequestId: createClientRequestId(),
               fileName: file.name,
               id: `selected-${Date.now()}-${index}-${file.name}`,
               image: compressedImage.dataUrl,
@@ -1199,6 +1138,10 @@ const Album = () => {
   }
 
   const savePhoto = async () => {
+    if (isSaving || saveInFlightRef.current) {
+      return
+    }
+
     const nextErrors: UploadErrors = {}
 
     if (drawerMode === 'add' && draft.photos.length === 0) {
@@ -1222,37 +1165,10 @@ const Album = () => {
 
     if (drawerMode === 'edit') {
       if (editingExamplePhoto) {
-        const photoId = `album-upload-${status}-${Date.now()}-example`
-        const createdAt = new Date().toISOString()
-        const convertedPhoto: StoredAlbumPhoto = {
-          createdAt,
-          date: draft.date,
-          id: photoId,
-          image: editingExamplePhoto.image,
-          isFavorite: false,
-          note,
-          petId: pet.id,
-          status,
-          title: note || '未添加简介',
-        }
-        const nextPhotos = [convertedPhoto, ...photos]
-
-        try {
-          setStorageItem(STORAGE_KEYS.albumPhotos, nextPhotos)
-          setPhotos(nextPhotos)
-          setImageSources((currentSources) => ({
-            ...currentSources,
-            [convertedPhoto.id]: convertedPhoto.image,
-          }))
-          setCarouselIndexForCurrentStatus(0)
-          closeDrawer()
-        } catch {
-          setUploadErrors((currentErrors) => ({
-            ...currentErrors,
-            photos: '照片保存失败，请稍后重试',
-          }))
-        }
-
+        setUploadErrors((currentErrors) => ({
+          ...currentErrors,
+          photos: '示例照片仅用于展示，请添加自己的照片后再保存修改',
+        }))
         return
       }
 
@@ -1266,105 +1182,85 @@ const Album = () => {
         return
       }
 
-      const updatedPhoto: StoredAlbumPhoto = {
-        ...photoToUpdate,
-        date: draft.date,
-        note,
-        title: note || '未添加简介',
-      }
-      const nextPhotos = photos.map((photo) =>
-        photo.id === editingPhotoId ? updatedPhoto : photo,
-      )
-
       try {
-        setStorageItem(STORAGE_KEYS.albumPhotos, nextPhotos)
-        setPhotos(nextPhotos)
-
-        const updatedPhotoSource = updatedPhoto.imageId
-          ? imageSources[updatedPhoto.id]
-          : updatedPhoto.image
-
-        if (selectedAlbumPhoto?.id === updatedPhoto.id && updatedPhotoSource) {
-          setSelectedAlbumPhoto(normalizeRealPhoto(updatedPhoto, updatedPhotoSource))
+        saveInFlightRef.current = true
+        setIsSaving(true)
+        setPageError('')
+        const response = await updateAlbumPhoto(pet.id, editingPhotoId, {
+          date: draft.date,
+          note: note || null,
+          status: frontendStatusToBackendStatus(status),
+        })
+        const updatedPhoto = backendAlbumPhotoToFrontend(response.data.photo)
+        setPhotos((currentPhotos) =>
+          currentPhotos.map((currentPhoto) =>
+            currentPhoto.id === updatedPhoto.id ? updatedPhoto : currentPhoto,
+          ),
+        )
+        if (selectedAlbumPhoto?.id === updatedPhoto.id) {
+          setSelectedAlbumPhoto(normalizeRealPhoto(updatedPhoto, updatedPhoto.image))
         }
-
         closeDrawer()
       } catch {
         setUploadErrors((currentErrors) => ({
           ...currentErrors,
           photos: '照片保存失败，请稍后重试',
         }))
+      } finally {
+        saveInFlightRef.current = false
+        setIsSaving(false)
       }
 
       return
     }
 
-    const uploadIdBase = Date.now()
-    const savedPhotoPairs: Array<{
-      metadata: StoredAlbumPhoto
-      selectedPhotoId: string
-      source: string
-    }> = []
+    const savedPhotos: StoredAlbumPhoto[] = []
     const failedSelectedPhotoIds = new Set<string>()
 
-    for (const [index, selectedPhoto] of draft.photos.entries()) {
-      const photoId = `album-upload-${status}-${uploadIdBase}-${index}`
-      const imageId = `album-image-${photoId}`
-      const createdAt = new Date(uploadIdBase + index).toISOString()
-
-      try {
-        await saveAlbumImage({
-          createdAt,
-          dataUrl: selectedPhoto.image,
-          imageId,
-          mimeType: selectedPhoto.mimeType,
-        })
-
-        savedPhotoPairs.push({
-          metadata: {
-            createdAt,
-            date: draft.date,
-            id: photoId,
-            image: '',
-            imageId,
-            isFavorite: false,
-            note,
-            petId: pet.id,
-            status,
-            title: note || '未添加简介',
-          },
-          selectedPhotoId: selectedPhoto.id,
-          source: selectedPhoto.image,
-        })
-      } catch {
-        failedSelectedPhotoIds.add(selectedPhoto.id)
-      }
-    }
-
-    if (savedPhotoPairs.length === 0) {
-      setUploadErrors((currentErrors) => ({
-        ...currentErrors,
-        photos: '浏览器本地存储空间不足，请删除部分照片后再上传',
-      }))
-      return
-    }
-
-    const nextUploadedPhotos = savedPhotoPairs.map(({ metadata }) => metadata)
-    const nextPhotos = [...nextUploadedPhotos, ...photos]
-
     try {
-      setStorageItem(STORAGE_KEYS.albumPhotos, nextPhotos)
-      setPhotos(nextPhotos)
-      const savedSources = Object.fromEntries(
-        savedPhotoPairs.map(({ metadata, source }) => [metadata.id, source]),
-      )
+      saveInFlightRef.current = true
+      setIsSaving(true)
+      setPageError('')
 
-      Object.assign(albumImageSourceCache, savedSources)
-      setImageSources((currentSources) => ({
-        ...currentSources,
-        ...savedSources,
-      }))
-      setCarouselIndexForCurrentStatus(0)
+      for (const selectedPhoto of draft.photos) {
+        try {
+          let uploadedFileId = selectedPhoto.uploadedFileId
+          if (!uploadedFileId) {
+            const file = await compressedPhotoToFile(selectedPhoto)
+            uploadedFileId = (await uploadImage(file, pet.id)).data.file.id
+            setDraft((currentDraft) => ({
+              ...currentDraft,
+              photos: currentDraft.photos.map((currentPhoto) =>
+                currentPhoto.id === selectedPhoto.id
+                  ? { ...currentPhoto, uploadedFileId }
+                  : currentPhoto,
+              ),
+            }))
+          }
+
+          const response = await createAlbumPhoto(pet.id, {
+            clientRequestId: selectedPhoto.clientRequestId,
+            date: draft.date,
+            note: note || undefined,
+            status: frontendStatusToBackendStatus(status),
+            uploadedFileId,
+          })
+          savedPhotos.push(backendAlbumPhotoToFrontend(response.data.photo))
+        } catch {
+          failedSelectedPhotoIds.add(selectedPhoto.id)
+        }
+      }
+
+      if (savedPhotos.length > 0) {
+        setPhotos((currentPhotos) => [
+          ...savedPhotos,
+          ...currentPhotos.filter(
+            (currentPhoto) =>
+              !savedPhotos.some((savedPhoto) => savedPhoto.id === currentPhoto.id),
+          ),
+        ])
+        setCarouselIndexForCurrentStatus(0)
+      }
 
       if (failedSelectedPhotoIds.size > 0) {
         setDraft((currentDraft) => ({
@@ -1375,7 +1271,9 @@ const Album = () => {
         }))
         setUploadErrors((currentErrors) => ({
           ...currentErrors,
-          photos: `部分照片已保存，${failedSelectedPhotoIds.size} 张因浏览器本地存储空间不足未保存`,
+          photos: savedPhotos.length > 0
+            ? `部分照片已保存，${failedSelectedPhotoIds.size} 张请稍后重试`
+            : '照片保存失败，请稍后重试',
         }))
         return
       }
@@ -1386,6 +1284,9 @@ const Album = () => {
         ...currentErrors,
         photos: '照片保存失败，请稍后重试',
       }))
+    } finally {
+      saveInFlightRef.current = false
+      setIsSaving(false)
     }
   }
 
@@ -1507,10 +1408,16 @@ const Album = () => {
                 还没有上传照片，这里先展示一些示例瞬间。上传第一张照片后，示例会自动隐藏。
               </p>
             ) : null}
+            {pageError ? (
+              <p className="min-w-0 truncate text-xs font-bold text-rose-500">
+                {pageError}
+              </p>
+            ) : null}
           </div>
 
           <button
             className={`h-11 shrink-0 rounded-full px-6 text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${tone.button}`}
+            disabled={isSaving}
             onClick={openDrawer}
             type="button"
           >
@@ -1519,7 +1426,11 @@ const Album = () => {
         </header>
 
         <div className="album-scroll-area min-h-0 flex-1 overflow-y-auto pr-1">
-          <section className="grid h-full min-h-0 grid-cols-[minmax(0,1.18fr)_minmax(300px,0.82fr)] gap-4 pb-2">
+          <section
+            className="grid h-full min-h-0 grid-cols-[minmax(0,1.18fr)_minmax(300px,0.82fr)] gap-4 pb-2"
+            onMouseEnter={() => setIsCarouselPaused(true)}
+            onMouseLeave={() => setIsCarouselPaused(false)}
+          >
             {isAlbumLoading ? (
               <PhotoSkeleton className="h-full min-h-0" tone={tone} />
             ) : featuredPhoto ? (
@@ -1544,7 +1455,20 @@ const Album = () => {
               </div>
             )}
 
-            <div className="grid h-full min-h-0 grid-cols-2 grid-rows-3 gap-4">
+            <div
+              aria-hidden={
+                !isAlbumLoading && smallPhotos.length === 0
+                  ? true
+                  : undefined
+              }
+              className={`min-h-0 ${
+                isAlbumLoading
+                  ? 'grid h-full grid-cols-2 grid-rows-3 gap-4'
+                  : smallPhotos.length > 0
+                  ? `grid h-full ${thumbnailGridClass} gap-4`
+                  : ''
+              }`}
+            >
               {isAlbumLoading ? (
                 Array.from({ length: 5 }, (_, index) => (
                   <PhotoSkeleton
@@ -1557,41 +1481,19 @@ const Album = () => {
                 smallPhotos.map((photo, index) => (
                   <PhotoCard
                     className={`min-h-0 ${
-                      index === 4 ? 'col-span-2' : ''
+                      smallPhotos.length === 3 && index === 0
+                        ? 'row-span-2'
+                        : ''
                     }`}
                     key={photo.id}
-                    onPhotoClick={handlePhotoClick}
+                    onPhotoClick={handleThumbnailClick}
                     photo={photo}
                     tone={tone}
                   />
                 ))
-              ) : (
-                <div
-                  className={`col-span-2 row-span-3 flex items-center justify-center rounded-[28px] border border-dashed ${tone.accentBorder} bg-white/46 px-8 text-center`}
-                >
-                  <p className="text-sm font-bold leading-7 text-stone-500">
-                    上传更多照片后，
-                    <br />
-                    这里会慢慢铺满属于你们的瞬间。
-                  </p>
-                </div>
-              )}
+              ) : null}
             </div>
           </section>
-
-          {extraPhotos.length > 0 ? (
-            <section className="grid grid-cols-4 gap-4 pb-2 pt-2">
-              {extraPhotos.map((photo) => (
-                <PhotoCard
-                  className="h-36"
-                  key={photo.id}
-                  onPhotoClick={handlePhotoClick}
-                  photo={photo}
-                  tone={tone}
-                />
-              ))}
-            </section>
-          ) : null}
         </div>
       </div>
 
@@ -1975,6 +1877,7 @@ const Album = () => {
                 <div className="flex gap-3 border-t border-stone-100 px-6 py-5">
                   <button
                     className="h-11 flex-1 rounded-full border border-stone-200 bg-white/86 text-sm font-black text-stone-600 transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white active:scale-[0.97]"
+                    disabled={isSaving}
                     onClick={closeDrawer}
                     type="button"
                   >
@@ -1982,10 +1885,15 @@ const Album = () => {
                   </button>
                   <button
                     className={`h-11 flex-1 rounded-full text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${tone.button}`}
+                    disabled={isSaving}
                     onClick={savePhoto}
                     type="button"
                   >
-                    {drawerMode === 'edit' ? '保存修改' : '保存'}
+                    {isSaving
+                      ? '保存中...'
+                      : drawerMode === 'edit'
+                        ? '保存修改'
+                        : '保存'}
                   </button>
                 </div>
               </aside>

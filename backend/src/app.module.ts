@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { AlbumModule } from './album/album.module';
 import { DbHealthModule } from './db-health/db-health.module';
 import { HealthModule } from './health/health.module';
 import { PetsModule } from './pets/pets.module';
@@ -19,6 +20,7 @@ import { UsersModule } from './users/users.module';
     DbHealthModule,
     UsersModule,
     AuthModule,
+    AlbumModule,
     PetsModule,
     UploadsModule,
     TimelineModule,
