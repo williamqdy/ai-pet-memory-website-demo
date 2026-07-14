@@ -213,7 +213,10 @@ export const migrateLegacyAiReferenceImages = async (pet: Pet) => {
   const nextPet: Pet = {
     ...pet,
     modelReferenceImageUrl: '',
-    modelReferenceImages: migratedImages.map(({ dataUrl: _dataUrl, ...meta }) => meta),
+    modelReferenceImages: migratedImages.map(({ dataUrl, ...meta }) => {
+      void dataUrl
+      return meta
+    }),
   }
 
   return {

@@ -1,9 +1,17 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  backendTimelineEventToFrontend,
+  createTimelineEvent,
+  deleteTimelineEvent as deleteTimelineEventRequest,
+  listTimelineEvents,
+  seedDemoTimelineEvents,
+  updateTimelineEvent,
+} from '../api/timelineApi'
+import { frontendStatusToBackendStatus } from '../api/petApi'
+import { uploadImage } from '../api/uploadApi'
 import { useMainPetLayout } from '../components/MainLayout'
-import { mockTimelineEvents } from '../data/mockData'
 import type { PetStatus, TimelineEvent } from '../types'
-import { getStorageItem, setStorageItem, STORAGE_KEYS } from '../utils/storage'
 
 type TimelineDraft = {
   date: string
@@ -41,8 +49,6 @@ type TimelineCalendarProps = {
   tone: TimelineTone
 }
 
-const timelineStorageKey = STORAGE_KEYS.timelineEvents
-
 const timelineTones: Record<PetStatus, TimelineTone> = {
   active: {
     accent: 'text-orange-500',
@@ -76,220 +82,6 @@ const timelineTones: Record<PetStatus, TimelineTone> = {
     soft: 'bg-purple-50/78',
     text: 'text-purple-600',
   },
-}
-
-const defaultTimelineEvents: TimelineEvent[] = [
-  {
-    date: '2023-03-12',
-    id: 'active-first-home',
-    image: '',
-    note: '欢迎你来到我们家，开启了幸福的日子！',
-    petId: 'pet-naitang',
-    status: 'active',
-    title: '第一次回家',
-  },
-  {
-    date: '2023-04-02',
-    id: 'active-first-bath',
-    image: '',
-    note: '有点紧张，但好像很乖，瞬间香香～',
-    petId: 'pet-naitang',
-    status: 'active',
-    title: '第一次洗澡',
-  },
-  {
-    date: '2024-03-12',
-    id: 'active-birthday',
-    image: '',
-    note: '2岁生日派对，愿你每天都开心！',
-    petId: 'pet-naitang',
-    status: 'active',
-    title: '生日快乐',
-  },
-  {
-    date: '2024-05-20',
-    id: 'active-park-walk',
-    image: '',
-    note: '阳光正好，和你一起散步好快乐！',
-    petId: 'pet-naitang',
-    status: 'active',
-    title: '公园散步',
-  },
-  {
-    date: '2023-03-12',
-    id: 'memorial-first-home',
-    image: '',
-    note: '那天你走进家门，命运给了我们彼此温暖。',
-    petId: 'pet-naitang',
-    status: 'memorial',
-    title: '第一次回家',
-  },
-  {
-    date: '2023-06-18',
-    id: 'memorial-favorite-toy',
-    image: '',
-    note: '你总是把它叼在哪里，真的好可爱。',
-    petId: 'pet-naitang',
-    status: 'memorial',
-    title: '最爱的玩具',
-  },
-  {
-    date: '2024-07-10',
-    id: 'memorial-last-walk',
-    image: '',
-    note: '那天风很温柔，你却慢慢走了很久。',
-    petId: 'pet-naitang',
-    status: 'memorial',
-    title: '最后一次散步',
-  },
-  {
-    date: '2024-07-17',
-    id: 'memorial-missing-you',
-    image: '',
-    note: '你在每一缕微风、每片花瓣里，陪着我们走过想你。',
-    petId: 'pet-naitang',
-    status: 'memorial',
-    title: '想念你',
-  },
-]
-
-const demoTimelineRuntimeSeedKeys = new Set<string>()
-
-const createDemoTimelineEvents = (
-  petType: 'cat' | 'dog',
-  petId: string,
-): TimelineEvent[] => {
-  const activeEvents =
-    petType === 'dog'
-      ? [
-          {
-            date: '2023-09-23',
-            id: 'active-demo-dog-first-home',
-            image: '/images/auth/album-page/bed.webp',
-            note: '第一次把 TA 接回家，小小一只却把家里填得很满。',
-            title: '第一次回家',
-          },
-          {
-            date: '2026-06-22',
-            id: 'active-demo-dog-first-walk',
-            image: '/images/auth/album-page/play.webp',
-            note: '第一次牵着 TA 出门散步，东闻闻西看看，像认识了整个世界。',
-            title: '第一次散步',
-          },
-          {
-            date: '2026-06-03',
-            id: 'active-demo-dog-park',
-            image: '/images/auth/album-page/garden.webp',
-            note: '在公园里追着风跑了一会儿，留下了一段轻松的小回忆。',
-            title: '第一次去公园',
-          },
-          {
-            date: '2025-09-23',
-            id: 'active-demo-dog-birthday',
-            image: '/images/auth/album-page/birthday.webp',
-            note: '给 TA 准备了小蛋糕，记录又长大一岁的日子。',
-            title: '生日小记录',
-          },
-        ]
-      : [
-          {
-            date: '2023-09-23',
-            id: 'active-demo-cat-first-home',
-            image: '/images/auth/album-page/bed.webp',
-            note: '第一次把 TA 接回家，小小一只却把家里填得很满。',
-            title: '第一次回家',
-          },
-          {
-            date: '2026-06-22',
-            id: 'active-demo-cat-scratch-board',
-            image: '/images/auth/album-page/play.webp',
-            note: '第一次认真研究猫抓板，抓一下、看一眼，像在宣布这是自己的新领地。',
-            title: '第一次玩猫抓板',
-          },
-          {
-            date: '2026-06-03',
-            id: 'active-demo-cat-garden',
-            image: '/images/auth/album-page/garden.webp',
-            note: '在花园里闻闻草地、看看蝴蝶，留下了一段轻松的小回忆。',
-            title: '花园里的小探险',
-          },
-          {
-            date: '2025-09-23',
-            id: 'active-demo-cat-birthday',
-            image: '/images/auth/album-page/birthday.webp',
-            note: '给 TA 准备了小蛋糕，记录又长大一岁的日子。',
-            title: '生日小记录',
-          },
-        ]
-
-  const memorialEvents =
-    petType === 'dog'
-      ? [
-          {
-            date: '2019-06-22',
-            id: 'memorial-demo-dog-first-home',
-            image: '/images/auth/album-page/memorial1.webp',
-            note: '那一天 TA 来到家里，也从那天开始成为家人。',
-            title: '第一次回家',
-          },
-          {
-            date: '2021-04-18',
-            id: 'memorial-demo-dog-afternoon',
-            image: '/images/auth/album-page/memorial2.webp',
-            note: '阳光落在窗边，TA 安静地趴在那里，是很温柔的一段回忆。',
-            title: '最喜欢的午后',
-          },
-          {
-            date: '2023-09-23',
-            id: 'memorial-demo-dog-birthday',
-            image: '/images/auth/album-page/memorial3.webp',
-            note: '那天给 TA 准备了小小的仪式，想把这份记忆认真保存下来。',
-            title: '生日那天',
-          },
-          {
-            date: '2025-11-08',
-            id: 'memorial-demo-dog-last-walk',
-            image: '/images/auth/album-page/memorial4.webp',
-            note: '那天走得很慢，但每一步都很珍贵。',
-            title: '最后一次散步',
-          },
-        ]
-      : [
-          {
-            date: '2019-06-22',
-            id: 'memorial-demo-cat-first-home',
-            image: '/images/auth/album-page/memorial1.webp',
-            note: '那一天 TA 来到家里，也从那天开始成为家人。',
-            title: '第一次回家',
-          },
-          {
-            date: '2021-04-18',
-            id: 'memorial-demo-cat-afternoon',
-            image: '/images/auth/album-page/memorial2.webp',
-            note: '阳光落在窗边，TA 安静地趴在那里，是很温柔的一段回忆。',
-            title: '最喜欢的午后',
-          },
-          {
-            date: '2023-09-23',
-            id: 'memorial-demo-cat-birthday',
-            image: '/images/auth/album-page/memorial3.webp',
-            note: '那天给 TA 准备了小小的仪式，想把这份记忆认真保存下来。',
-            title: '生日那天',
-          },
-          {
-            date: '2025-11-08',
-            id: 'memorial-demo-cat-window',
-            image: '/images/auth/album-page/memorial4.webp',
-            note: '窗边那块阳光还在，想起 TA 曾经安静陪着我们的许多时刻。',
-            title: '窗边的小日子',
-          },
-        ]
-
-  return [...activeEvents, ...memorialEvents].map((event) => ({
-    ...event,
-    petId,
-    status: event.id.startsWith('active-demo-') ? 'active' : 'memorial',
-  }))
 }
 
 const emptyDraft: TimelineDraft = {
@@ -346,106 +138,31 @@ const getCalendarDays = (viewDate: Date) => {
 
 const getYearPageStart = (year: number) => Math.floor(year / 12) * 12
 
-const deletedTimelineStorageKey = 'petMemory:timelineDeletedEventIds'
+const timelineLoadRequests = new Map<string, Promise<TimelineEvent[]>>()
 
-const readDeletedTimelineEventIds = () => {
-  if (typeof window === 'undefined') {
-    return []
-  }
+const loadTimelineEvents = (petId: string) => {
+  const pending = timelineLoadRequests.get(petId)
+  if (pending) return pending
 
-  try {
-    const rawValue = window.localStorage.getItem(deletedTimelineStorageKey)
-
-    if (!rawValue) {
-      return []
-    }
-
-    const value = JSON.parse(rawValue)
-
-    return Array.isArray(value)
-      ? value.filter((item): item is string => typeof item === 'string')
-      : []
-  } catch {
-    return []
-  }
-}
-
-const saveDeletedTimelineEventIds = (eventIds: string[]) => {
-  if (typeof window === 'undefined') {
-    return
-  }
-
-  try {
-    window.localStorage.setItem(
-      deletedTimelineStorageKey,
-      JSON.stringify(eventIds),
+  const request = seedDemoTimelineEvents(petId)
+    .then(() => listTimelineEvents(petId))
+    .then((response) =>
+      response.data.events.map(backendTimelineEventToFrontend),
     )
-  } catch {
-    // localStorage is best-effort for this front-end demo.
-  }
+    .finally(() => timelineLoadRequests.delete(petId))
+
+  timelineLoadRequests.set(petId, request)
+  return request
 }
 
-const clearDeletedTimelineEventIds = () => {
-  if (typeof window === 'undefined') {
-    return
-  }
-
-  try {
-    window.localStorage.removeItem(deletedTimelineStorageKey)
-  } catch {
-    // localStorage is best-effort for this front-end demo.
-  }
-}
-
-const isDemoTimelineEventId = (eventId: string) =>
-  eventId.startsWith('active-demo-') ||
-  eventId.startsWith('memorial-demo-') ||
-  defaultTimelineEvents.some((event) => event.id === eventId)
-
-const readTimelineEvents = (petType: 'cat' | 'dog', petId: string) => {
-  const defaultEvents = createDemoTimelineEvents(petType, petId)
-  const savedEvents = getStorageItem<TimelineEvent[]>(timelineStorageKey, [])
-  const deletedEventIds = new Set(readDeletedTimelineEventIds())
-  const visibleDefaultEvents = defaultEvents.filter(
-    (event) => !deletedEventIds.has(event.id),
-  )
-
-  if (savedEvents.length === 0) {
-    return visibleDefaultEvents
-  }
-
-  const legacySeedIds = new Set(mockTimelineEvents.map((event) => event.id))
-  const savedEventsById = new Map(savedEvents.map((event) => [event.id, event]))
-  const mergedDefaultEvents = visibleDefaultEvents.map(
-    (event) => savedEventsById.get(event.id) || event,
-  )
-  const savedUserEvents = savedEvents.filter(
-    (event) =>
-      !isDemoTimelineEventId(event.id) &&
-      !legacySeedIds.has(event.id) &&
-      !deletedEventIds.has(event.id),
-  )
-
-  return [...mergedDefaultEvents, ...savedUserEvents]
-}
-
-const initializeDemoTimelineEvents = (petType: 'cat' | 'dog', petId: string) => {
-  const seedKey = `${petId}:${petType}`
-
-  if (typeof window === 'undefined') {
-    return createDemoTimelineEvents(petType, petId)
-  }
-
-  if (!demoTimelineRuntimeSeedKeys.has(seedKey)) {
-    const demoEvents = createDemoTimelineEvents(petType, petId)
-    clearDeletedTimelineEventIds()
-    setStorageItem(timelineStorageKey, demoEvents)
-    demoTimelineRuntimeSeedKeys.add(seedKey)
-    return demoEvents
-  }
-
-  return readTimelineEvents(petType, petId)
-}
+const createClientRequestId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+        const random = Math.floor(Math.random() * 16)
+        const value = character === 'x' ? random : (random & 0x3) | 0x8
+        return value.toString(16)
+      })
 
 const formatTimelineDate = (date: string) => date.replaceAll('-', '.')
 
@@ -687,12 +404,15 @@ const CalendarPopover = ({
 }
 
 const Timeline = () => {
-  const { pet, status } = useMainPetLayout()
+  const { isPetLoading, pet, petError, status } = useMainPetLayout()
   const isMemorial = status === 'memorial'
   const tone = timelineTones[status]
-  const [events, setEvents] = useState<TimelineEvent[]>(() =>
-    initializeDemoTimelineEvents(pet.type, pet.id),
-  )
+  const [events, setEvents] = useState<TimelineEvent[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [pageError, setPageError] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [isCalendarOpen, setIsCalendarOpen] = useState(false)
   const [draft, setDraft] = useState<TimelineDraft>(emptyDraft)
@@ -715,6 +435,50 @@ const Timeline = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const drawerRef = useRef<HTMLDivElement | null>(null)
   const suppressNextTimelineCardClickRef = useRef(false)
+  const previewUrlRef = useRef<string | null>(null)
+  const addRequestIdRef = useRef<string | null>(null)
+  const uploadedFileIdRef = useRef<string | null>(null)
+  const closeTimerRef = useRef<number | null>(null)
+  const drawerGenerationRef = useRef(0)
+  const clearSelectedPreview = useCallback(() => {
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current)
+      previewUrlRef.current = null
+    }
+    setSelectedFile(null)
+  }, [])
+  const cancelScheduledDrawerClose = useCallback(() => {
+    drawerGenerationRef.current += 1
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current)
+      closeTimerRef.current = null
+    }
+  }, [])
+  const completeCloseDrawer = useCallback(() => {
+    cancelScheduledDrawerClose()
+    const closingGeneration = drawerGenerationRef.current
+    setIsCalendarOpen(false)
+    setIsClosingDrawer(true)
+    closeTimerRef.current = window.setTimeout(() => {
+      if (drawerGenerationRef.current !== closingGeneration) return
+
+      closeTimerRef.current = null
+      setIsDrawerOpen(false)
+      setIsClosingDrawer(false)
+      setDrawerMode('add')
+      setEditingEventId(null)
+      addRequestIdRef.current = null
+      uploadedFileIdRef.current = null
+      clearSelectedPreview()
+      setDraft(emptyDraft)
+      setError('')
+      setFieldErrors({})
+    }, 260)
+  }, [cancelScheduledDrawerClose, clearSelectedPreview])
+  const closeDrawer = useCallback(() => {
+    if (isSaving) return
+    completeCloseDrawer()
+  }, [completeCloseDrawer, isSaving])
   const visibleEvents = events
     .map((event, index) => ({ event, index }))
     .filter(({ event }) => event.status === status)
@@ -742,13 +506,67 @@ const Timeline = () => {
     : null
 
   useEffect(() => {
-    setEvents(initializeDemoTimelineEvents(pet.type, pet.id))
-  }, [pet.id, pet.type])
+    let isCurrent = true
+
+    if (petError) {
+      setIsLoading(false)
+      setPageError(petError)
+      return () => {
+        isCurrent = false
+      }
+    }
+
+    if (isPetLoading || pet.id === 'pet-naitang') {
+      setIsLoading(true)
+      setPageError('')
+      return () => {
+        isCurrent = false
+      }
+    }
+
+    void Promise.resolve().then(() => {
+      if (isCurrent) {
+        setIsLoading(true)
+        setPageError('')
+      }
+    })
+
+    void loadTimelineEvents(pet.id)
+      .then((loadedEvents) => {
+        if (isCurrent) setEvents(loadedEvents)
+      })
+      .catch(() => {
+        if (isCurrent) setPageError('时间线加载失败，请稍后重试')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [isPetLoading, pet.id, petError])
+
+  useEffect(
+    () => () => {
+      drawerGenerationRef.current += 1
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current)
+      }
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current)
+    },
+    [],
+  )
 
   const closeDeleteConfirm = () => {
     setPendingDeleteEventId(null)
     setDeleteConfirmPosition(null)
   }
+
+  useEffect(() => {
+    setPendingDeleteEventId(null)
+    setDeleteConfirmPosition(null)
+  }, [status])
 
   const openDeleteConfirm = (
     eventId: string,
@@ -827,15 +645,15 @@ const Timeline = () => {
       document.removeEventListener('keydown', handleKeyDown)
       document.removeEventListener('mousedown', handlePointerDown)
     }
-  }, [isCalendarOpen, isDrawerOpen, pendingDeleteEventId])
-
-  useEffect(() => {
-    closeDeleteConfirm()
-  }, [status])
+  }, [closeDrawer, isCalendarOpen, isDrawerOpen, pendingDeleteEventId])
 
   const openDrawer = () => {
+    cancelScheduledDrawerClose()
+    clearSelectedPreview()
     setDrawerMode('add')
     setEditingEventId(null)
+    addRequestIdRef.current = createClientRequestId()
+    uploadedFileIdRef.current = null
     setDraft(emptyDraft)
     setError('')
     setFieldErrors({})
@@ -847,8 +665,12 @@ const Timeline = () => {
   }
 
   const openEditDrawer = (event: TimelineEvent) => {
+    cancelScheduledDrawerClose()
+    clearSelectedPreview()
     setDrawerMode('edit')
     setEditingEventId(event.id)
+    addRequestIdRef.current = null
+    uploadedFileIdRef.current = null
     setDraft({
       date: event.date || '',
       image: event.image || '',
@@ -864,25 +686,6 @@ const Timeline = () => {
     setIsDrawerOpen(true)
   }
 
-  const closeDrawer = () => {
-    setIsCalendarOpen(false)
-    setIsClosingDrawer(true)
-    window.setTimeout(() => {
-      setIsDrawerOpen(false)
-      setIsClosingDrawer(false)
-      setDrawerMode('add')
-      setEditingEventId(null)
-      setDraft(emptyDraft)
-      setError('')
-      setFieldErrors({})
-    }, 260)
-  }
-
-  const saveEvents = (nextEvents: TimelineEvent[]) => {
-    setEvents(nextEvents)
-    setStorageItem(timelineStorageKey, nextEvents)
-  }
-
   const clearFieldError = (field: keyof TimelineFieldErrors) => {
     setFieldErrors((current) => {
       if (!current[field]) {
@@ -895,18 +698,24 @@ const Timeline = () => {
     })
   }
 
-  const deleteTimelineEvent = (eventId: string) => {
-    if (isDemoTimelineEventId(eventId)) {
-      saveDeletedTimelineEventIds([
-        ...new Set([...readDeletedTimelineEventIds(), eventId]),
-      ])
-    }
+  const deleteTimelineEvent = async (eventId: string) => {
+    if (isDeleting) return
 
-    saveEvents(events.filter((event) => event.id !== eventId))
-    setSelectedTimelineEvent((current) =>
-      current?.id === eventId ? null : current,
-    )
-    closeDeleteConfirm()
+    try {
+      setIsDeleting(true)
+      setPageError('')
+      await deleteTimelineEventRequest(pet.id, eventId)
+      setEvents((current) => current.filter((event) => event.id !== eventId))
+      setSelectedTimelineEvent((current) =>
+        current?.id === eventId ? null : current,
+      )
+      closeDeleteConfirm()
+    } catch {
+      setPageError('删除失败，请稍后重试')
+      closeDeleteConfirm()
+    } finally {
+      setIsDeleting(false)
+    }
   }
 
   const applySelectedFile = (file?: File) => {
@@ -926,9 +735,14 @@ const Timeline = () => {
 
     setError('')
     clearFieldError('image')
+    clearSelectedPreview()
+    const previewUrl = URL.createObjectURL(file)
+    previewUrlRef.current = previewUrl
+    setSelectedFile(file)
+    uploadedFileIdRef.current = null
     setDraft((current) => ({
       ...current,
-      image: URL.createObjectURL(file),
+      image: previewUrl,
     }))
   }
 
@@ -941,7 +755,7 @@ const Timeline = () => {
     applySelectedFile(event.dataTransfer.files?.[0])
   }
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const nextTitle = draft.title.trim()
     const nextNote = draft.note.trim()
 
@@ -966,43 +780,61 @@ const Timeline = () => {
       return
     }
 
-    if (drawerMode === 'edit' && editingEventId) {
-      let updatedEvent: TimelineEvent | null = null
-      const nextEvents = events.map((event) => {
-        if (event.id !== editingEventId) {
-          return event
-        }
+    try {
+      setIsSaving(true)
+      setError('')
+      let uploadedFileId = uploadedFileIdRef.current || undefined
+      if (selectedFile && !uploadedFileId) {
+        uploadedFileId = (await uploadImage(selectedFile, pet.id)).data.file.id
+        uploadedFileIdRef.current = uploadedFileId
+      }
 
-        updatedEvent = {
-          ...event,
+      if (drawerMode === 'edit' && editingEventId) {
+        const response = await updateTimelineEvent(pet.id, editingEventId, {
           date: draft.date,
-          image: draft.image,
-          note: nextNote || undefined,
+          note: nextNote,
+          status: frontendStatusToBackendStatus(status),
           title: nextTitle,
+          ...(uploadedFileId ? { uploadedFileId } : {}),
+        })
+        const updatedEvent = backendTimelineEventToFrontend(response.data.event)
+        setEvents((current) =>
+          current.map((event) =>
+            event.id === editingEventId ? updatedEvent : event,
+          ),
+        )
+        setSelectedTimelineEvent((current) =>
+          current?.id === editingEventId ? updatedEvent : current,
+        )
+      } else {
+        if (!uploadedFileId) {
+          setFieldErrors((current) => ({ ...current, image: '请上传照片' }))
+          return
         }
+        const clientRequestId =
+          addRequestIdRef.current || createClientRequestId()
+        addRequestIdRef.current = clientRequestId
+        const response = await createTimelineEvent(pet.id, {
+          clientRequestId,
+          date: draft.date,
+          note: nextNote || undefined,
+          status: frontendStatusToBackendStatus(status),
+          title: nextTitle,
+          uploadedFileId,
+        })
+        const createdEvent = backendTimelineEventToFrontend(response.data.event)
+        setEvents((current) => [
+          ...current.filter((event) => event.id !== createdEvent.id),
+          createdEvent,
+        ])
+      }
 
-        return updatedEvent
-      })
-
-      saveEvents(nextEvents)
-      setSelectedTimelineEvent((current) =>
-        current?.id === editingEventId && updatedEvent ? updatedEvent : current,
-      )
-      closeDrawer()
-      return
+      completeCloseDrawer()
+    } catch {
+      setError('保存失败，请稍后重试')
+    } finally {
+      setIsSaving(false)
     }
-
-    const nextEvent: TimelineEvent = {
-      date: draft.date,
-      id: `timeline-${status}-${Date.now()}`,
-      image: draft.image,
-      note: nextNote || undefined,
-      petId: pet.id,
-      status,
-      title: nextTitle,
-    }
-    saveEvents([...events, nextEvent])
-    closeDrawer()
   }
 
   return (
@@ -1159,6 +991,12 @@ const Timeline = () => {
               添加时间轴
             </button>
           </div>
+
+          {isLoading || pageError ? (
+            <p className={`mb-2 text-xs font-black ${pageError ? tone.accent : 'text-stone-400'}`}>
+              {pageError || '正在加载时间线...'}
+            </p>
+          ) : null}
 
           <div
             className="timeline-scroll-area min-h-0 flex-1 overflow-y-auto pr-2 [scrollbar-gutter:stable]"
@@ -1344,7 +1182,8 @@ const Timeline = () => {
                   取消
                 </button>
                 <button
-                  className={`h-8 flex-1 cursor-pointer rounded-full text-xs font-black transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.97] ${tone.chipActive}`}
+                  className={`h-8 flex-1 cursor-pointer rounded-full text-xs font-black transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 ${tone.chipActive}`}
+                  disabled={isDeleting}
                   onClick={(event) => {
                     event.stopPropagation()
                     deleteTimelineEvent(pendingDeleteEvent.id)
@@ -1471,7 +1310,8 @@ const Timeline = () => {
                   </div>
                   <button
                     aria-label="关闭时间轴抽屉"
-                    className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/80 text-lg font-black text-stone-500 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-105 hover:shadow-md active:scale-95 ${tone.hover}`}
+                    className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/80 text-lg font-black text-stone-500 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-105 hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 ${tone.hover}`}
+                    disabled={isSaving}
                     onClick={closeDrawer}
                     type="button"
                   >
@@ -1618,18 +1458,24 @@ const Timeline = () => {
 
                 <div className="flex gap-3 border-t border-stone-100 px-6 py-5">
                   <button
-                    className="h-11 flex-1 rounded-full border border-stone-200 bg-white/86 text-sm font-black text-stone-600 transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white active:scale-[0.97]"
+                    className="h-11 flex-1 rounded-full border border-stone-200 bg-white/86 text-sm font-black text-stone-600 transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={isSaving}
                     onClick={closeDrawer}
                     type="button"
                   >
                     取消
                   </button>
                   <button
-                    className={`h-11 flex-1 rounded-full text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${tone.button}`}
+                    className={`h-11 flex-1 rounded-full text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 ${tone.button}`}
+                    disabled={isSaving}
                     onClick={handleSave}
                     type="button"
                   >
-                    {drawerMode === 'edit' ? '保存修改' : '保存'}
+                    {isSaving
+                      ? '保存中...'
+                      : drawerMode === 'edit'
+                        ? '保存修改'
+                        : '保存'}
                   </button>
                 </div>
               </aside>

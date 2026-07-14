@@ -1381,9 +1381,10 @@ const Home = () => {
           }
         : {}),
       modelReferenceImageUrl: '',
-      modelReferenceImages: images.map(
-        ({ dataUrl: _dataUrl, ...metadata }) => metadata,
-      ),
+      modelReferenceImages: images.map(({ dataUrl, ...metadata }) => {
+        void dataUrl
+        return metadata
+      }),
     }
 
     setHomePet(nextPet)

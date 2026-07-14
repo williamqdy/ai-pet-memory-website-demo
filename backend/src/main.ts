@@ -9,7 +9,10 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
   const port = Number(process.env.PORT) || 3000;
-  const uploadDir = resolve(process.cwd(), process.env.UPLOAD_DIR || './uploads');
+  const uploadDir = resolve(
+    process.cwd(),
+    process.env.UPLOAD_DIR || './uploads',
+  );
 
   await mkdir(uploadDir, { recursive: true });
   app.useStaticAssets(uploadDir, {
@@ -31,4 +34,4 @@ async function bootstrap() {
 
   await app.listen(port);
 }
-bootstrap();
+void bootstrap();

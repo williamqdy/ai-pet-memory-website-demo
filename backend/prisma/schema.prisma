@@ -28,16 +28,18 @@ model Pet {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  name          String
-  species       String
-  breed         String?
-  gender        String?
-  birthday      DateTime?
-  arrivalDate   DateTime?
-  memorialDate  DateTime?
-  status        PetStatus      @default(living)
-  avatarUrl     String?
-  uploadedFiles UploadedFile[]
+  name             String
+  species          String
+  breed            String?
+  gender           String?
+  birthday         DateTime?
+  arrivalDate      DateTime?
+  memorialDate     DateTime?
+  status           PetStatus       @default(living)
+  avatarUrl        String?
+  uploadedFiles    UploadedFile[]
+  timelineEvents   TimelineEvent[]
+  timelineSeededAt DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -60,11 +62,33 @@ model UploadedFile {
 
   createdAt DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  pet  Pet? @relation(fields: [petId], references: [id], onDelete: SetNull)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pet            Pet?            @relation(fields: [petId], references: [id], onDelete: SetNull)
+  timelineEvents TimelineEvent[]
 
   @@index([userId])
   @@index([petId])
   @@index([userId, createdAt])
   @@index([petId, createdAt])
+}
+
+model TimelineEvent {
+  id              String    @id @default(cuid())
+  petId           String
+  title           String
+  date            DateTime  @db.Date
+  note            String?
+  status          PetStatus
+  imageUrl        String
+  uploadedFileId  String?
+  clientRequestId String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  pet          Pet           @relation(fields: [petId], references: [id], onDelete: Cascade)
+  uploadedFile UploadedFile? @relation(fields: [uploadedFileId], references: [id], onDelete: SetNull)
+
+  @@unique([petId, clientRequestId])
+  @@index([petId, status, date])
+  @@index([uploadedFileId])
 }

@@ -36,6 +36,7 @@ export class UsersService {
 
   toSafeUser(user: User): SafeUser {
     const { passwordHash, ...safeUser } = user;
+    void passwordHash;
     return safeUser;
   }
 }

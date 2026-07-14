@@ -26,7 +26,7 @@ export class AuthService {
     const existingUser = await this.usersService.findByEmail(email);
 
     if (existingUser) {
-      throw new ConflictException('Email already registered');
+      throw new ConflictException('邮箱已存在，请直接登录');
     }
 
     const passwordHash = await bcrypt.hash(dto.password, this.saltRounds);

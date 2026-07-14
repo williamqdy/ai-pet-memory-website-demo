@@ -56,3 +56,30 @@ export type UploadedFileMeta = {
   size: number
   storageType: string
 }
+
+export type BackendTimelineEvent = {
+  id: string
+  petId: string
+  title: string
+  date: string
+  note?: string | null
+  status: BackendPetStatus
+  imageUrl: string
+  uploadedFileId?: string | null
+  clientRequestId?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateTimelineEventInput = {
+  title: string
+  date: string
+  note?: string
+  status: BackendPetStatus
+  uploadedFileId: string
+  clientRequestId: string
+}
+
+export type UpdateTimelineEventInput = Partial<
+  Omit<CreateTimelineEventInput, 'clientRequestId'>
+>

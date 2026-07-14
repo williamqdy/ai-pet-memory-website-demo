@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PetStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreatePetDto } from './dto/create-pet.dto';
@@ -93,7 +97,7 @@ export class PetsService {
     field: T,
   ) {
     if (Object.prototype.hasOwnProperty.call(dto, field)) {
-      data[field] = dto[field as keyof typeof dto] as PetWritableData[T];
+      data[field] = dto[field];
     }
   }
 

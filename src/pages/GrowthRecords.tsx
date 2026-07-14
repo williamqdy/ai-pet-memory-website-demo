@@ -803,6 +803,8 @@ const GrowthRecords = () => {
     closeDrawer()
     setDraft(getInitialDraft(status))
     setErrors({})
+    // Status changes are the intended trigger; closeDrawer reads current drawer state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status])
 
   useEffect(() => {

@@ -4,7 +4,7 @@ import type { ApiResponse, AuthResponse, AuthUser } from '../types/api'
 type RegisterInput = {
   email: string
   password: string
-  name?: string
+  name: string
 }
 
 type LoginInput = {

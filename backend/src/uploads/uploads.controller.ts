@@ -35,7 +35,10 @@ export class UploadsController {
     FileInterceptor('file', {
       fileFilter: (_request, file, callback) => {
         if (!allowedImageMimeTypes.has(file.mimetype)) {
-          callback(new BadRequestException('Only image files are allowed'), false);
+          callback(
+            new BadRequestException('Only image files are allowed'),
+            false,
+          );
           return;
         }
 

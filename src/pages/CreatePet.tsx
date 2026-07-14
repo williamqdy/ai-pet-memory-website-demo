@@ -823,9 +823,10 @@ const CreatePet = () => {
       aiModelSpecies: hasValidGeneratedModel ? assignedModelSpecies ?? undefined : undefined,
       aiModelUrl: hasValidGeneratedModel ? assignedModelUrl : '',
       modelReferenceImageUrl: '',
-      modelReferenceImages: modelReferenceImages.map(
-        ({ dataUrl: _dataUrl, ...metadata }) => metadata,
-      ),
+      modelReferenceImages: modelReferenceImages.map(({ dataUrl, ...metadata }) => {
+        void dataUrl
+        return metadata
+      }),
       status,
       birthday: birthday || getToday(),
       ...(status === 'active'

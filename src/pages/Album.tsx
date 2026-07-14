@@ -830,6 +830,8 @@ const Album = () => {
     if (carouselIndex !== safeCarouselIndex) {
       setCarouselIndexForCurrentStatus(safeCarouselIndex)
     }
+    // This helper intentionally captures the active status for per-theme state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carouselIndex, displayPhotos.length, safeCarouselIndex, status])
 
   useEffect(() => {
@@ -844,6 +846,8 @@ const Album = () => {
     }, 4200)
 
     return () => window.clearInterval(timer)
+    // Recreate the timer when status changes; the helper captures that status.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayPhotos.length, isAlbumLoading, status])
 
   useEffect(() => {
