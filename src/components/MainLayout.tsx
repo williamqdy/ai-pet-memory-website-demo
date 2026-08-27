@@ -17,12 +17,16 @@ import {
   getCurrentPetId,
   setCurrentPetId,
 } from '../api/httpClient'
-import { backendPetToFrontendPet, listPets, updatePet } from '../api/petApi'
+import {
+  backendPetToFrontendPet,
+  frontendStatusToBackendStatus,
+  listPets,
+  updatePet,
+} from '../api/petApi'
 import { uploadImage } from '../api/uploadApi'
 import { mockPet } from '../data/mockData'
 import type { Pet, PetStatus } from '../types'
 import { navigateTo } from '../utils/navigation'
-import { getPetStatus, setPetStatus as persistPetStatus } from '../utils/storage'
 
 type MainLayoutProps = {
   children: ReactNode
@@ -167,18 +171,87 @@ export const useMainPetLayout = () => {
   return context
 }
 
+const MainLayoutSkeleton = ({ petError }: { petError: string }) => (
+  <div
+    aria-busy={!petError}
+    aria-live={petError ? 'polite' : undefined}
+    className="h-full w-full overflow-hidden"
+  >
+    <span className="sr-only">
+      {petError || '正在加载宠物信息'}
+    </span>
+    <header className="flex h-[calc(30%-30px)] min-h-[158px] w-full bg-[#f5efe6] px-8 py-6">
+      <div className="flex h-full flex-1 items-center gap-4">
+        <span className="h-24 w-24 shrink-0 animate-pulse rounded-full bg-stone-200/80" />
+        <div>
+          <span className="block h-8 w-28 animate-pulse rounded-xl bg-stone-200/80" />
+          <div className="mt-3 flex gap-2">
+            <span className="h-6 w-16 animate-pulse rounded-full bg-stone-200/70" />
+            <span className="h-6 w-20 animate-pulse rounded-full bg-stone-200/70" />
+            <span className="h-6 w-16 animate-pulse rounded-full bg-stone-200/70" />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex h-full flex-col items-end justify-between">
+        <div className="flex gap-2">
+          <span className="h-9 w-16 animate-pulse rounded-full bg-stone-200/70" />
+          <span className="h-9 w-16 animate-pulse rounded-full bg-stone-200/70" />
+        </div>
+        <div className="grid w-[236px] grid-cols-2 rounded-full border border-stone-200/80 bg-white/70 p-1">
+          <span className="h-10 animate-pulse rounded-full bg-stone-200/80" />
+          <span className="h-10 animate-pulse rounded-full bg-stone-100/90" />
+        </div>
+      </div>
+    </header>
+
+    <nav
+      aria-hidden="true"
+      className="grid h-12 grid-cols-4 items-center border-b border-stone-100 bg-white/82 px-8"
+    >
+      {Array.from({ length: 4 }, (_, index) => (
+        <span
+          className="mx-auto h-4 w-14 animate-pulse rounded-full bg-stone-200/70"
+          key={index}
+        />
+      ))}
+    </nav>
+
+    <section className="relative h-[calc(70%-17px)] overflow-hidden bg-[#faf7f1] px-8 py-7">
+      <div className="h-full rounded-[30px] border border-white/80 bg-white/52 p-6">
+        {petError ? (
+          <p className="text-sm font-black text-stone-600">{petError}</p>
+        ) : (
+          <div className="space-y-4">
+            <span className="block h-7 w-44 animate-pulse rounded-xl bg-stone-200/70" />
+            <span className="block h-4 w-72 animate-pulse rounded-full bg-stone-200/60" />
+            <div className="mt-7 grid grid-cols-3 gap-4">
+              {Array.from({ length: 3 }, (_, index) => (
+                <span
+                  className="block h-32 animate-pulse rounded-[24px] bg-stone-200/60"
+                  key={index}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  </div>
+)
+
 const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
   const [pet, setPet] = useState<Pet>(mockPet)
-  const [status, setStatus] = useState<PetStatus>(() =>
-    getPetStatus(pet.status),
-  )
   const [isPetLoading, setIsPetLoading] = useState(true)
   const [petError, setPetError] = useState('')
+  const [isStatusUpdating, setIsStatusUpdating] = useState(false)
+  const [statusError, setStatusError] = useState('')
   const [isAvatarModalOpen, setIsAvatarModalOpen] = useState(false)
   const [avatarError, setAvatarError] = useState('')
   const [isAvatarProcessing, setIsAvatarProcessing] = useState(false)
   const [avatarLoadError, setAvatarLoadError] = useState(false)
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
+  const status = pet.status
   const theme = mainThemes[status]
   const ageText = useMemo(() => getAgeText(pet.birthday), [pet.birthday])
   const avatarFallback =
@@ -192,9 +265,33 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       ? 'bg-gradient-to-r from-orange-600 to-orange-500 shadow-[0_18px_34px_rgba(234,88,12,0.26)] hover:from-orange-500 hover:to-orange-400'
       : 'bg-gradient-to-r from-purple-600 to-purple-500 shadow-[0_18px_34px_rgba(126,34,206,0.24)] hover:from-purple-500 hover:to-purple-400'
 
-  const handleStatusChange = (nextStatus: PetStatus) => {
-    setStatus(nextStatus)
-    persistPetStatus(nextStatus)
+  const handleStatusChange = async (nextStatus: PetStatus) => {
+    if (nextStatus === status || isStatusUpdating || isPetLoading) {
+      return
+    }
+
+    setIsStatusUpdating(true)
+    setStatusError('')
+
+    try {
+      const response = await updatePet(pet.id, {
+        status: frontendStatusToBackendStatus(nextStatus),
+      })
+      const updatedPet = backendPetToFrontendPet(response.data.pet)
+
+      setPet(updatedPet)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearAccessToken()
+        clearCurrentPetId()
+        navigateTo('/login')
+        return
+      }
+
+      setStatusError('状态更新失败，请稍后重试')
+    } finally {
+      setIsStatusUpdating(false)
+    }
   }
 
   const closeAvatarModal = () => {
@@ -245,8 +342,6 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       const updatedPet = backendPetToFrontendPet(updateResponse.data.pet)
 
       setPet(updatedPet)
-      setStatus(updatedPet.status)
-      persistPetStatus(updatedPet.status)
     } catch {
       setPet(previousPet)
       setAvatarLoadError(false)
@@ -305,12 +400,9 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
         const currentPet =
           pets.find((item) => item.id === savedPetId) ?? pets[0]
         const nextPet = backendPetToFrontendPet(currentPet)
-        const nextStatus = nextPet.status
 
         setCurrentPetId(currentPet.id)
         setPet(nextPet)
-        setStatus(nextStatus)
-        persistPetStatus(nextStatus)
       } catch (error) {
         if (isCancelled) {
           return
@@ -413,9 +505,15 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
         `}
       </style>
       <main
-        className={`flex min-h-screen items-center justify-center overflow-hidden p-4 text-stone-800 transition-colors duration-300 ${theme.background}`}
+        className={`flex min-h-screen items-center justify-center overflow-hidden p-4 text-stone-800 transition-colors duration-300 ${
+          isPetLoading || petError ? 'bg-[#f7f4ef]' : theme.background
+        }`}
       >
         <div className="h-[95vh] w-[80vw] min-w-[min(980px,calc(100vw-32px))] max-w-[1440px] overflow-hidden rounded-[34px] bg-white/82 shadow-[0_28px_80px_rgba(116,72,28,0.18)]">
+          {isPetLoading || petError ? (
+            <MainLayoutSkeleton petError={petError} />
+          ) : (
+            <>
           <header
             className="relative h-[calc(30%-30px)] min-h-[158px] w-full overflow-hidden text-stone-900 [font-size:0] [line-height:0]"
           >
@@ -499,33 +597,45 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
                   </button>
                 </div>
 
-                <div className="relative grid w-[236px] grid-cols-2 rounded-full border border-white/70 bg-white/70 p-1 shadow-[0_14px_34px_rgba(87,66,40,0.12)] backdrop-blur">
-                  <span
-                    className={`absolute bottom-1 left-1 top-1 w-[calc(50%_-_4px)] rounded-full transition-transform duration-300 ease-out ${
-                      theme.switchThumb
-                    } ${
-                      status === 'memorial'
-                        ? 'translate-x-full'
-                        : 'translate-x-0'
-                    }`}
-                  />
-                  {[
-                    { label: '陪伴中', value: 'active' as const },
-                    { label: '纪念中', value: 'memorial' as const },
-                  ].map((item) => (
-                    <button
-                      className={`relative z-10 h-10 rounded-full text-sm font-black transition-colors duration-300 ${
-                        status === item.value
-                          ? 'text-white'
-                          : `${theme.primary} opacity-70 hover:opacity-100`
+                <div className="relative">
+                  <div
+                    aria-busy={isStatusUpdating}
+                    className="grid w-[236px] grid-cols-2 rounded-full border border-white/70 bg-white/70 p-1 shadow-[0_14px_34px_rgba(87,66,40,0.12)] backdrop-blur"
+                  >
+                    <span
+                      className={`absolute bottom-1 left-1 top-1 w-[calc(50%_-_4px)] rounded-full transition-transform duration-300 ease-out ${
+                        theme.switchThumb
+                      } ${
+                        status === 'memorial'
+                          ? 'translate-x-full'
+                          : 'translate-x-0'
                       }`}
-                      key={item.value}
-                      onClick={() => handleStatusChange(item.value)}
-                      type="button"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                    />
+                    {[
+                      { label: '陪伴中', value: 'active' as const },
+                      { label: '纪念中', value: 'memorial' as const },
+                    ].map((item) => (
+                      <button
+                        className={`relative z-10 h-10 rounded-full text-sm font-black transition-colors duration-300 disabled:cursor-wait disabled:opacity-70 ${
+                          status === item.value
+                            ? 'text-white'
+                            : `${theme.primary} opacity-70 hover:opacity-100`
+                        }`}
+                        disabled={isStatusUpdating || isPetLoading}
+                        key={item.value}
+                        onClick={() => void handleStatusChange(item.value)}
+                        type="button"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p
+                    aria-live="polite"
+                    className="absolute right-0 top-full mt-1 min-h-[16px] text-right text-xs font-bold text-rose-500"
+                  >
+                    {statusError}
+                  </p>
                 </div>
               </div>
             </div>
@@ -595,6 +705,8 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
               {children}
             </div>
           </section>
+            </>
+          )}
         </div>
       </main>
       <input

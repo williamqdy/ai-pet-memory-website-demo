@@ -13,14 +13,16 @@ enum PetStatus {
 }
 
 model User {
-  id            String         @id @default(cuid())
-  email         String         @unique
-  passwordHash  String?
-  name          String?
-  pets          Pet[]
-  uploadedFiles UploadedFile[]
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+  id                        String                     @id @default(cuid())
+  email                     String                     @unique
+  passwordHash              String?
+  name                      String?
+  pets                      Pet[]
+  uploadedFiles             UploadedFile[]
+  growthRecords             GrowthRecord[]
+  growthRecordExampleStates GrowthRecordExampleState[]
+  createdAt                 DateTime                   @default(now())
+  updatedAt                 DateTime                   @updatedAt
 }
 
 model Pet {
@@ -28,19 +30,21 @@ model Pet {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  name             String
-  species          String
-  breed            String?
-  gender           String?
-  birthday         DateTime?
-  arrivalDate      DateTime?
-  memorialDate     DateTime?
-  status           PetStatus       @default(living)
-  avatarUrl        String?
-  uploadedFiles    UploadedFile[]
-  timelineEvents   TimelineEvent[]
-  albumPhotos      AlbumPhoto[]
-  timelineSeededAt DateTime?
+  name                      String
+  species                   String
+  breed                     String?
+  gender                    String?
+  birthday                  DateTime?
+  arrivalDate               DateTime?
+  memorialDate              DateTime?
+  status                    PetStatus                  @default(living)
+  avatarUrl                 String?
+  uploadedFiles             UploadedFile[]
+  timelineEvents            TimelineEvent[]
+  albumPhotos               AlbumPhoto[]
+  growthRecords             GrowthRecord[]
+  growthRecordExampleStates GrowthRecordExampleState[]
+  timelineSeededAt          DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -111,4 +115,50 @@ model AlbumPhoto {
 
   @@unique([petId, clientRequestId])
   @@index([petId, status, date])
+}
+
+model GrowthRecord {
+  id              String    @id @default(cuid())
+  userId          String
+  petId           String
+  type            String
+  title           String
+  description     String?
+  recordDate      DateTime  @db.Date
+  nextReminder    DateTime? @db.Date
+  location        String?
+  note            String?
+  completed       Boolean   @default(true)
+  status          PetStatus
+  clientRequestId String?
+  templateKey     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pet  Pet  @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@unique([petId, clientRequestId])
+  @@index([userId])
+  @@index([petId])
+  @@index([petId, recordDate])
+  @@index([userId, createdAt])
+  @@index([type])
+  @@index([petId, status, recordDate])
+}
+
+model GrowthRecordExampleState {
+  id          String   @id @default(cuid())
+  userId      String
+  petId       String
+  templateKey String
+  handledAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pet  Pet  @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@unique([petId, templateKey])
+  @@index([userId])
+  @@index([petId])
 }

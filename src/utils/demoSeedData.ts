@@ -3,8 +3,6 @@ import type { GrowthRecord, Pet, PetType, TimelineEvent } from '../types'
 import { getStorageItem, setStorageItem, STORAGE_KEYS } from './storage'
 
 const timelineDeletedEventIdsKey = 'petMemory:timelineDeletedEventIds'
-const growthRecordsSeedKey = 'petMemory:growthRecordsSeedVersion'
-const growthRecordsSeedVersion = '2026-06-growth-records-species-demo-v1'
 
 let hasSeededDemoDataThisRuntime = false
 
@@ -279,14 +277,6 @@ export const seedAlbumDemoData = () => {
   resetAlbumSessionState()
 }
 
-export const seedGrowthRecordsDemoData = (petType: PetType, petId: string) => {
-  setStorageItem(STORAGE_KEYS.growthRecords, createDemoGrowthRecords(petType, petId))
-  window.localStorage.setItem(
-    growthRecordsSeedKey,
-    `${growthRecordsSeedVersion}:${petType}`,
-  )
-}
-
 export const initializeDemoSeedData = () => {
   if (hasSeededDemoDataThisRuntime || typeof window === 'undefined') {
     return
@@ -298,7 +288,6 @@ export const initializeDemoSeedData = () => {
 
   seedTimelineDemoData(petType, petId)
   seedAlbumDemoData()
-  seedGrowthRecordsDemoData(petType, petId)
 
   hasSeededDemoDataThisRuntime = true
 }

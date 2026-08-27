@@ -1,18 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  backendAlbumPhotoToFrontend,
+  listAlbumPhotos,
+  type FrontendAlbumPhoto,
+} from '../api/albumApi'
+import {
+  ApiError,
+  clearAccessToken,
+  clearCurrentPetId,
+} from '../api/httpClient'
 import AIModelGenerationModal from '../components/AIModelGenerationModal'
 import { useMainPetLayout } from '../components/MainLayout'
 import PetModelViewer from '../components/PetModelViewer'
-import { mockTimelineEvents } from '../data/mockData'
-import type {
-  AiReferenceImageMeta,
-  AlbumPhoto,
-  Pet,
-  PetType,
-  TimelineEvent,
-} from '../types'
-import { getAlbumImage } from '../utils/albumImageDB'
+import {
+  albumExamplePhotos,
+  type AlbumExamplePhoto,
+} from '../data/albumExamples'
+import type { AiReferenceImageMeta, Pet, PetType } from '../types'
 import type { AiReferenceImageView } from '../utils/aiReferenceImages'
 import {
   deleteAiReferenceImagesByMeta,
@@ -21,12 +27,8 @@ import {
   migrateLegacyAiReferenceImages,
   saveAiReferenceFile,
 } from '../utils/aiReferenceImages'
+import { navigateTo } from '../utils/navigation'
 import { assignRandomPetModel, isValidPetModelUrl } from '../utils/petModels'
-import {
-  getStorageItem,
-  SESSION_STORAGE_KEYS,
-  STORAGE_KEYS,
-} from '../utils/storage'
 
 const activeMoodOptions = ['开心', '安静', '兴奋', '撒娇', '疲惫', '有点emo']
 const memorialMoodOptions = ['安详', '想念', '温柔', '平静', '守护', '怀念']
@@ -51,19 +53,6 @@ const maxAiReferenceImages = 3
 
 type HomePopover = 'mood' | 'diet' | 'activity' | null
 
-type StoredAlbumPhoto = AlbumPhoto & {
-  createdAt?: string
-  imageId?: string
-}
-
-type MemorialPreciousMoment = {
-  date: string
-  description: string
-  id: string
-  image: string
-  title: string
-}
-
 type HomeMemoryDetail = {
   date: string
   description: string
@@ -72,9 +61,10 @@ type HomeMemoryDetail = {
   title: string
 }
 
-type MemorialPreciousMomentsSelection = {
-  photoIds: string[]
-  sessionId: string
+type HomeAlbumMemorySnapshot = {
+  latestMemory: HomeMemoryDetail
+  memorialMemory: HomeMemoryDetail
+  petId: string
 }
 
 type DietRecord = {
@@ -256,154 +246,6 @@ const saveActivityRecord = (record: ActivityRecord) => {
   window.localStorage.setItem(activityStorageKey, JSON.stringify(record))
 }
 
-const readStoredAlbumPhotos = () =>
-  getStorageItem<StoredAlbumPhoto[]>(STORAGE_KEYS.albumPhotos, [])
-
-const isUserUploadedAlbumPhoto = (photo: StoredAlbumPhoto) =>
-  photo.id.startsWith('album-upload-') &&
-  photo.status === 'memorial' &&
-  (Boolean(photo.imageId) || photo.image.trim().length > 0)
-
-const getCurrentLoginSessionId = () => {
-  if (typeof window === 'undefined') {
-    return 'server'
-  }
-
-  const existingSessionId = window.sessionStorage.getItem(
-    SESSION_STORAGE_KEYS.currentLoginSessionId,
-  )
-
-  if (existingSessionId) {
-    return existingSessionId
-  }
-
-  const fallbackSessionId = `home-${Date.now()}-${Math.random()
-    .toString(36)
-    .slice(2)}`
-
-  window.sessionStorage.setItem(
-    SESSION_STORAGE_KEYS.currentLoginSessionId,
-    fallbackSessionId,
-  )
-
-  return fallbackSessionId
-}
-
-const readMemorialPreciousSelection = () => {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
-  try {
-    const rawSelection = window.sessionStorage.getItem(
-      SESSION_STORAGE_KEYS.memorialPreciousMomentsSelection,
-    )
-
-    if (!rawSelection) {
-      return null
-    }
-
-    const parsedSelection = JSON.parse(
-      rawSelection,
-    ) as Partial<MemorialPreciousMomentsSelection>
-
-    if (
-      typeof parsedSelection.sessionId !== 'string' ||
-      !Array.isArray(parsedSelection.photoIds)
-    ) {
-      return null
-    }
-
-    return {
-      sessionId: parsedSelection.sessionId,
-      photoIds: parsedSelection.photoIds.filter(
-        (photoId): photoId is string => typeof photoId === 'string',
-      ),
-    }
-  } catch {
-    return null
-  }
-}
-
-const saveMemorialPreciousSelection = (
-  selection: MemorialPreciousMomentsSelection,
-) => {
-  if (typeof window === 'undefined') {
-    return
-  }
-
-  window.sessionStorage.setItem(
-    SESSION_STORAGE_KEYS.memorialPreciousMomentsSelection,
-    JSON.stringify(selection),
-  )
-}
-
-const shuffleAlbumPhotos = (photos: StoredAlbumPhoto[]) => {
-  const shuffledPhotos = [...photos]
-
-  for (let index = shuffledPhotos.length - 1; index > 0; index -= 1) {
-    const randomIndex = Math.floor(Math.random() * (index + 1))
-    ;[shuffledPhotos[index], shuffledPhotos[randomIndex]] = [
-      shuffledPhotos[randomIndex],
-      shuffledPhotos[index],
-    ]
-  }
-
-  return shuffledPhotos
-}
-
-const selectMemorialPreciousPhotoIds = (
-  photos: StoredAlbumPhoto[],
-  sessionId: string,
-) => {
-  const storedSelection = readMemorialPreciousSelection()
-  const availablePhotoIds = new Set(photos.map((photo) => photo.id))
-  const expectedCount = photos.length >= 4 ? 4 : photos.length > 0 ? 1 : 0
-
-  if (
-    storedSelection?.sessionId === sessionId &&
-    storedSelection.photoIds.length === expectedCount &&
-    storedSelection.photoIds.every((photoId) => availablePhotoIds.has(photoId))
-  ) {
-    return storedSelection.photoIds
-  }
-
-  if (expectedCount === 0) {
-    saveMemorialPreciousSelection({
-      sessionId,
-      photoIds: [],
-    })
-    return []
-  }
-
-  const selectedPhotoIds = shuffleAlbumPhotos(photos)
-    .slice(0, expectedCount)
-    .map((photo) => photo.id)
-
-  saveMemorialPreciousSelection({
-    sessionId,
-    photoIds: selectedPhotoIds,
-  })
-
-  return selectedPhotoIds
-}
-
-const resolveAlbumPhotoImage = async (photo: StoredAlbumPhoto) => {
-  if (photo.imageId) {
-    try {
-      const imageRecord = await getAlbumImage(photo.imageId)
-
-      if (imageRecord?.dataUrl) {
-        return imageRecord.dataUrl
-      }
-    } catch {
-      return photo.image.trim()
-    }
-  }
-
-  return photo.image.trim()
-}
-
 const getDietItems = (record: DietRecord) => {
   const customFood = record.customFood.trim()
   return [customFood, ...record.tags].filter(Boolean)
@@ -555,62 +397,41 @@ const getDaysUntilBirthday = (birthday: string) => {
   )
 }
 
-const formatTimelineDate = (date: string) =>
+const formatHomeMemoryDate = (date: string) =>
   date ? date.replaceAll('-', '.') : '暂无日期'
 
-const readTimelineEventsForHome = () =>
-  getStorageItem<TimelineEvent[]>(
-    STORAGE_KEYS.timelineEvents,
-    mockTimelineEvents,
-  )
-
-const getLatestActiveTimelineEvent = () => {
-  const timelineEvents = readTimelineEventsForHome()
-
-  return timelineEvents
-    .map((event, index) => ({ event, index }))
-    .filter(({ event }) => event.status === 'active')
-    .sort((first, second) => {
-      const dateCompare = second.event.date.localeCompare(first.event.date)
-
-      if (dateCompare !== 0) {
-        return dateCompare
-      }
-
-      return second.index - first.index
-    })[0]?.event ?? null
-}
-
-const getTimelineMemoryDetail = (
-  event: TimelineEvent | null,
-): HomeMemoryDetail | null => {
-  if (!event) {
-    return null
-  }
+const toHomeMemoryDetail = (
+  photo: FrontendAlbumPhoto | AlbumExamplePhoto,
+): HomeMemoryDetail => {
+  const note = 'note' in photo ? photo.note?.trim() || '' : ''
+  const title = 'title' in photo ? photo.title : note || '未添加简介'
 
   return {
-    date: formatTimelineDate(event.date),
-    description: event.note?.trim() || '未添加描述',
-    id: event.id,
-    image: event.image.trim(),
-    title: event.title,
-  }
-}
-
-const getPreciousMomentDetail = (
-  photo: MemorialPreciousMoment | null,
-): HomeMemoryDetail | null => {
-  if (!photo) {
-    return null
-  }
-
-  return {
-    date: photo.date,
-    description: photo.description,
+    date: formatHomeMemoryDate(photo.date),
+    description: note || ('title' in photo ? photo.title : '未添加描述'),
     id: photo.id,
-    image: photo.image,
-    title: photo.title,
+    image: photo.image.trim(),
+    title,
   }
+}
+
+const homeAlbumLoadRequests = new Map<
+  string,
+  Promise<FrontendAlbumPhoto[]>
+>()
+
+const loadHomeAlbumPhotos = (petId: string) => {
+  const pending = homeAlbumLoadRequests.get(petId)
+  if (pending) return pending
+
+  const request = listAlbumPhotos(petId)
+    .then((response) =>
+      response.data.photos.map((photo) => backendAlbumPhotoToFrontend(photo)),
+    )
+    .finally(() => homeAlbumLoadRequests.delete(petId))
+
+  homeAlbumLoadRequests.set(petId, request)
+  return request
 }
 
 type HomeCardProps = {
@@ -686,11 +507,13 @@ const HomeCard = ({
 )
 
 const MemorialPreciousMomentsGrid = ({
+  error,
   isLoading,
   photos,
 }: {
+  error: string
   isLoading: boolean
-  photos: MemorialPreciousMoment[]
+  photos: HomeMemoryDetail[]
 }) => {
   if (isLoading) {
     return (
@@ -701,6 +524,16 @@ const MemorialPreciousMomentsGrid = ({
             key={index}
           />
         ))}
+      </div>
+    )
+  }
+
+  if (error) {
+    return (
+      <div className="flex h-[102px] items-center justify-center rounded-xl border border-dashed border-purple-200 bg-purple-50/72 px-4 text-center">
+        <p className="text-xs font-black leading-5 text-purple-500">
+          {error}
+        </p>
       </div>
     )
   }
@@ -1091,14 +924,12 @@ const Home = () => {
     readSavedDiet(currentSpecies),
   )
   const [activityDraft, setActivityDraft] = useState(readSavedActivity)
-  const [latestActiveMemory] = useState(getLatestActiveTimelineEvent)
-  const [memorialPreciousMoments, setMemorialPreciousMoments] = useState<
-    MemorialPreciousMoment[]
-  >([])
+  const [albumMemorySnapshot, setAlbumMemorySnapshot] =
+    useState<HomeAlbumMemorySnapshot | null>(null)
+  const [isAlbumMemoryLoading, setIsAlbumMemoryLoading] = useState(true)
+  const [albumMemoryError, setAlbumMemoryError] = useState('')
   const [selectedMemory, setSelectedMemory] =
     useState<HomeMemoryDetail | null>(null)
-  const [isMemorialPreciousLoading, setIsMemorialPreciousLoading] =
-    useState(false)
   const [openPopover, setOpenPopover] = useState<HomePopover>(null)
   const [isAiReferencePanelOpen, setIsAiReferencePanelOpen] = useState(false)
   const [isGenerationModalOpen, setIsGenerationModalOpen] = useState(false)
@@ -1134,6 +965,11 @@ const Home = () => {
   const petBirthday = getPetBirthday(pet)
   const birthdayDisplay = formatBirthdayDisplay(petBirthday)
   const daysUntilBirthday = getDaysUntilBirthday(petBirthday)
+  const currentAlbumMemorySnapshot =
+    albumMemorySnapshot?.petId === layoutPet.id ? albumMemorySnapshot : null
+  const latestAlbumMemory = currentAlbumMemorySnapshot?.latestMemory ?? null
+  const memorialAlbumMemory =
+    currentAlbumMemorySnapshot?.memorialMemory ?? null
 
   useEffect(() => {
     const nextDietRecord = readSavedDiet(currentSpecies)
@@ -1249,63 +1085,79 @@ const Home = () => {
   }, [isAiReferencePanelOpen])
 
   useEffect(() => {
-    if (!isMemorial) {
-      return undefined
-    }
-
     let isCancelled = false
 
-    const loadMemorialPreciousMoments = async () => {
-      setIsMemorialPreciousLoading(true)
-
-      const sessionId = getCurrentLoginSessionId()
-      const albumPhotos = readStoredAlbumPhotos().filter(
-        isUserUploadedAlbumPhoto,
-      )
-      const selectedPhotoIds = selectMemorialPreciousPhotoIds(
-        albumPhotos,
-        sessionId,
-      )
-      const selectedPhotoIdsSet = new Set(selectedPhotoIds)
-      const selectedPhotos = albumPhotos.filter((photo) =>
-        selectedPhotoIdsSet.has(photo.id),
-      )
-      const resolvedPhotos = await Promise.all(
-        selectedPhotos.map(async (photo) => {
-          const image = await resolveAlbumPhotoImage(photo)
-
-          if (!image) {
-            return null
-          }
-
-          return {
-            date: formatTimelineDate(photo.date),
-            description: photo.note?.trim() || '未添加描述',
-            id: photo.id,
-            image,
-            title: photo.note?.trim() || '珍贵瞬间',
-          }
-        }),
-      )
-
-      if (isCancelled) {
-        return
+    if (petError) {
+      setAlbumMemorySnapshot(null)
+      setAlbumMemoryError(petError)
+      setIsAlbumMemoryLoading(false)
+      return () => {
+        isCancelled = true
       }
-
-      setMemorialPreciousMoments(
-        resolvedPhotos.filter(
-          (photo): photo is MemorialPreciousMoment => Boolean(photo),
-        ),
-      )
-      setIsMemorialPreciousLoading(false)
     }
 
-    void loadMemorialPreciousMoments()
+    if (isPetLoading) {
+      setAlbumMemorySnapshot(null)
+      setAlbumMemoryError('')
+      setIsAlbumMemoryLoading(true)
+      return () => {
+        isCancelled = true
+      }
+    }
+
+    const petId = layoutPet.id
+    setAlbumMemorySnapshot(null)
+    setAlbumMemoryError('')
+    setIsAlbumMemoryLoading(true)
+
+    void loadHomeAlbumPhotos(petId)
+      .then((photos) => {
+        if (isCancelled) {
+          return
+        }
+
+        const sortedPhotos = [...photos].sort((first, second) => {
+          const createdAtCompare = second.createdAt.localeCompare(
+            first.createdAt,
+          )
+          return createdAtCompare || first.id.localeCompare(second.id)
+        })
+        const latestPhoto = sortedPhotos[0] ?? albumExamplePhotos.active[0]
+        const memorialPhoto =
+          sortedPhotos.length > 0
+            ? sortedPhotos[Math.floor(Math.random() * sortedPhotos.length)]
+            : albumExamplePhotos.memorial[0]
+
+        setAlbumMemorySnapshot({
+          latestMemory: toHomeMemoryDetail(latestPhoto),
+          memorialMemory: toHomeMemoryDetail(memorialPhoto),
+          petId,
+        })
+      })
+      .catch((error) => {
+        if (isCancelled) {
+          return
+        }
+
+        if (error instanceof ApiError && error.status === 401) {
+          clearAccessToken()
+          clearCurrentPetId()
+          navigateTo('/login')
+          return
+        }
+
+        setAlbumMemoryError('相册回忆加载失败，请稍后重试')
+      })
+      .finally(() => {
+        if (!isCancelled) {
+          setIsAlbumMemoryLoading(false)
+        }
+      })
 
     return () => {
       isCancelled = true
     }
-  }, [isMemorial])
+  }, [isPetLoading, layoutPet.id, petError])
 
   const handleMoodSelect = (mood: string) => {
     if (isMemorial) {
@@ -1824,19 +1676,16 @@ const Home = () => {
               iconImageClassName="h-8 w-8"
               iconSrc="/images/auth/home-page/precious_memories_memorial_icon.webp"
               onClick={() => {
-                const memoryDetail = getPreciousMomentDetail(
-                  memorialPreciousMoments[0] ?? null,
-                )
-
-                if (memoryDetail) {
-                  setSelectedMemory(memoryDetail)
+                if (memorialAlbumMemory) {
+                  setSelectedMemory(memorialAlbumMemory)
                 }
               }}
               title="珍贵瞬间"
             >
               <MemorialPreciousMomentsGrid
-                isLoading={isMemorialPreciousLoading}
-                photos={memorialPreciousMoments}
+                error={albumMemoryError}
+                isLoading={isAlbumMemoryLoading}
+                photos={memorialAlbumMemory ? [memorialAlbumMemory] : []}
               />
             </HomeCard>
           ) : (
@@ -1855,40 +1704,44 @@ const Home = () => {
                 className="flex-1"
                 iconSrc="/images/auth/home-page/latest_memory_icon.png"
                 onClick={() => {
-                  const memoryDetail = getTimelineMemoryDetail(latestActiveMemory)
-
-                  if (memoryDetail) {
-                    setSelectedMemory(memoryDetail)
+                  if (latestAlbumMemory) {
+                    setSelectedMemory(latestAlbumMemory)
                   }
                 }}
                 title="最新回忆"
               >
-                <div className="flex items-center gap-2.5">
-                  {latestActiveMemory?.image ? (
-                    <img
-                      alt={latestActiveMemory.title}
-                      className="h-12 w-14 shrink-0 rounded-xl object-cover shadow-inner"
-                      src={latestActiveMemory.image}
-                    />
-                  ) : (
-                    <div className="h-12 w-14 shrink-0 rounded-xl bg-gradient-to-br from-orange-200 to-white shadow-inner" />
-                  )}
-                  <div className="min-w-0">
-                    <p className="truncate text-[13px] font-black leading-5 text-stone-800">
-                      {latestActiveMemory
-                        ? formatTimelineDate(latestActiveMemory.date)
-                        : '暂无回忆'}
-                    </p>
-                    <p className="mt-1 truncate text-xs font-black leading-4 text-stone-600">
-                      {latestActiveMemory?.title || '去时间线记录第一个瞬间'}
-                    </p>
-                    {latestActiveMemory?.note ? (
-                      <p className="mt-0.5 line-clamp-1 text-[11px] font-semibold leading-4 text-stone-400">
-                        {latestActiveMemory.note}
-                      </p>
-                    ) : null}
+                {isAlbumMemoryLoading ? (
+                  <div className="flex items-center gap-2.5" aria-busy="true">
+                    <div className="h-12 w-14 shrink-0 animate-pulse rounded-xl bg-orange-100 shadow-inner" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="h-3 w-20 animate-pulse rounded-full bg-orange-100" />
+                      <div className="h-3 w-28 animate-pulse rounded-full bg-orange-100" />
+                    </div>
                   </div>
-                </div>
+                ) : albumMemoryError ? (
+                  <p className="text-xs font-black leading-5 text-orange-500">
+                    {albumMemoryError}
+                  </p>
+                ) : latestAlbumMemory ? (
+                  <div className="flex items-center gap-2.5">
+                    <img
+                      alt={latestAlbumMemory.title}
+                      className="h-12 w-14 shrink-0 rounded-xl object-cover shadow-inner"
+                      src={latestAlbumMemory.image}
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-[13px] font-black leading-5 text-stone-800">
+                        {latestAlbumMemory.date}
+                      </p>
+                      <p className="mt-1 truncate text-xs font-black leading-4 text-stone-600">
+                        {latestAlbumMemory.title}
+                      </p>
+                      <p className="mt-0.5 line-clamp-1 text-[11px] font-semibold leading-4 text-stone-400">
+                        {latestAlbumMemory.description}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
               </HomeCard>
             </>
           )}

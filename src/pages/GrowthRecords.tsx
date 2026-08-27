@@ -1,9 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import {
+  backendGrowthRecordToFrontend,
+  createGrowthRecord,
+  deleteGrowthRecord as deleteGrowthRecordRequest,
+  handleGrowthRecordExample,
+  listHandledGrowthRecordExampleTemplateKeys,
+  listGrowthRecords,
+  updateGrowthRecord,
+} from '../api/growthRecordsApi'
+import {
+  ApiError,
+  clearAccessToken,
+  clearCurrentPetId,
+} from '../api/httpClient'
+import { frontendStatusToBackendStatus } from '../api/petApi'
 import { useMainPetLayout } from '../components/MainLayout'
 import type { GrowthRecord, Pet, PetStatus, PetType } from '../types'
-import { createDemoGrowthRecords } from '../utils/demoSeedData'
-import { getStorageItem, setStorageItem, STORAGE_KEYS } from '../utils/storage'
+import { navigateTo } from '../utils/navigation'
 
 type GrowthTone = {
   accent: string
@@ -22,8 +36,10 @@ type GrowthDraft = {
   category: string
   description: string
   location: string
+  manufacturer: string
   nextReminder: string
   note: string
+  product: string
   recordDate: string
   title: string
 }
@@ -89,10 +105,6 @@ const categoriesByStatus: Record<PetStatus, string[]> = {
   active: ['全部', '疫苗', '驱虫', '体检', '绝育', '护理', '其他'],
   memorial: ['全部', '健康', '就诊', '护理', '体检', '疫苗/绝育', '其他'],
 }
-
-const growthRecordsSeedKey = 'petMemory:growthRecordsSeedVersion'
-const growthRecordsSeedVersion = '2026-06-growth-records-species-demo-v1'
-const previousPendingSeedVersion = '2026-06-growth-records-pending-demo-v2'
 
 const vaccineOptionsByPetType: Record<PetType, string[]> = {
   cat: [
@@ -178,13 +190,10 @@ const getGrowthMenuPosition = (element: HTMLElement) => {
   return { left, top }
 }
 
-const getProjectPickerPosition = (
-  element: HTMLElement,
-  kind: ProjectPickerState['kind'],
-) => {
+const getProjectPickerPosition = (element: HTMLElement) => {
   const rect = element.getBoundingClientRect()
   const width = 330
-  const height = kind === 'vaccine' ? 420 : 330
+  const height = 420
   const gap = 8
   const viewportWidth = window.innerWidth
   const viewportHeight = window.innerHeight
@@ -246,25 +255,37 @@ const getPetType = (pet: Pet): PetType => {
   return rawType === 'dog' || rawType === '狗狗' || rawType === '犬' ? 'dog' : 'cat'
 }
 
-const parseVaccineDescription = (description: string) => {
-  const [vaccineName = '', manufacturer = ''] = description
-    .split('｜')
-    .map((part) => part.trim())
+const parseProjectTitle = (title: string) => {
+  const normalizedTitle = title.trim()
+  const separatorIndex = normalizedTitle.search(/[｜|]/)
 
-  return { manufacturer, vaccineName }
+  if (separatorIndex < 0) {
+    return { manufacturer: '', product: normalizedTitle }
+  }
+
+  return {
+    manufacturer: normalizedTitle.slice(separatorIndex + 1).trim(),
+    product: normalizedTitle.slice(0, separatorIndex).trim(),
+  }
 }
 
-const buildVaccineDescription = (vaccineName: string, manufacturer: string) => {
-  const normalizedVaccineName = vaccineName.trim()
+const buildProjectTitle = (product: string, manufacturer: string) => {
+  const normalizedProduct = product.trim()
   const normalizedManufacturer = manufacturer.trim()
 
-  if (!normalizedVaccineName) {
+  if (!normalizedProduct) {
     return normalizedManufacturer
   }
 
   return normalizedManufacturer
-    ? `${normalizedVaccineName}｜${normalizedManufacturer}`
-    : normalizedVaccineName
+    ? `${normalizedProduct}｜${normalizedManufacturer}`
+    : normalizedProduct
+}
+
+const getDefaultRecordName = (category: string) => {
+  if (isVaccineCategory(category)) return '首次疫苗接种'
+  if (isDewormingCategory(category)) return '定期驱虫记录'
+  return ''
 }
 
 const getProjectFieldCopy = (category: string, isMemorial: boolean) => {
@@ -277,8 +298,8 @@ const getProjectFieldCopy = (category: string, isMemorial: boolean) => {
 
   if (isDewormingCategory(category)) {
     return {
-      label: '驱虫药 / 项目',
-      placeholder: '请输入其他驱虫药或项目名称',
+      label: '驱虫药 / 生产厂商',
+      placeholder: '请输入驱虫药，生产厂商请用｜分隔',
     }
   }
 
@@ -358,69 +379,63 @@ const getCalendarDays = (viewDate: Date) => {
 
 const getYearPageStart = (year: number) => Math.floor(year / 12) * 12
 
-const getGrowthRecordSeeds = (petType: PetType, petId: string): GrowthRecord[] => {
-  return createDemoGrowthRecords(petType, petId)
-}
-
-const getGrowthSeedVersion = (petType: PetType) =>
-  `${growthRecordsSeedVersion}:${petType}`
-
-const readGrowthRecords = (petType: PetType, petId: string) => {
-  const seedRecords = getGrowthRecordSeeds(petType, petId)
-  const records = getStorageItem<GrowthRecord[] | null>(
-    STORAGE_KEYS.growthRecords,
-    null,
-  )
-
-  if (typeof window === 'undefined') {
-    return records && records.length > 0 ? records : seedRecords
-  }
-
-  const currentSeedVersion = window.localStorage.getItem(growthRecordsSeedKey)
-  const nextSeedVersion = getGrowthSeedVersion(petType)
-
-  if (!records || records.length === 0) {
-    setStorageItem(STORAGE_KEYS.growthRecords, seedRecords)
-    window.localStorage.setItem(growthRecordsSeedKey, nextSeedVersion)
-    return seedRecords
-  }
-
-  if (currentSeedVersion !== nextSeedVersion) {
-    const existingIds = new Set(records.map((record) => record.id))
-    const mockRecordsById = new Map(
-      seedRecords.map((record) => [record.id, record]),
-    )
-    const nextRecords = [
-      ...records.map((record) => {
-        const mockRecord = mockRecordsById.get(record.id)
-
-        if (!mockRecord) {
-          return record
-        }
-
-        return {
-          ...mockRecord,
-          completed:
-            currentSeedVersion === previousPendingSeedVersion &&
-            record.completed === true
-              ? true
-              : mockRecord.completed,
-        }
-      }),
-      ...seedRecords.filter((record) => !existingIds.has(record.id)),
-    ]
-
-    setStorageItem(STORAGE_KEYS.growthRecords, nextRecords)
-    window.localStorage.setItem(growthRecordsSeedKey, nextSeedVersion)
-    return nextRecords
-  }
-
-  return records
-}
-
 const formatDate = (date: string) => date || '未填写'
 
-const sortRecordsByDate = (records: GrowthRecord[]) =>
+const getRecordDateLabel = (category: string) => {
+  if (isVaccineCategory(category)) return '注射日期'
+  if (isDewormingCategory(category)) return '驱虫日期'
+  return '记录日期'
+}
+
+const isExampleRecordId = (recordId: string) =>
+  recordId.startsWith('growth-empty-example-')
+
+const getRecordProductDisplay = (
+  record: GrowthRecordEmptyExample | GrowthRecord,
+) => {
+  if (!getProjectKind(record.category) || isExampleRecordId(record.id)) {
+    return ''
+  }
+
+  const description = record.description.trim()
+  const note = record.note?.trim() || ''
+
+  if (description && description !== note) {
+    return description
+  }
+
+  if (note) {
+    return /[｜|]/.test(record.title) ? record.title.trim() : ''
+  }
+
+  return record.title.trim()
+}
+
+const getRecordMainLine = (record: GrowthRecordEmptyExample | GrowthRecord) => {
+  const recordName = record.title.trim()
+  const productDisplay = getRecordProductDisplay(record)
+
+  if (!recordName || recordName === productDisplay) {
+    return recordName || productDisplay
+  }
+
+  return productDisplay ? `${recordName}\u3000${productDisplay}` : recordName
+}
+
+const getRecordSubtitle = (record: GrowthRecordEmptyExample | GrowthRecord) => {
+  if (!getProjectKind(record.category)) {
+    return record.description
+  }
+
+  if (record.note) return record.note
+  return record.description === getRecordProductDisplay(record)
+    ? ''
+    : record.description
+}
+
+const EMPTY_GROWTH_RECORDS: readonly GrowthRecord[] = []
+
+const sortRecordsByDate = (records: readonly GrowthRecord[]) =>
   [...records].sort(
     (firstRecord, secondRecord) =>
       new Date(secondRecord.recordDate).getTime() -
@@ -431,11 +446,93 @@ const getInitialDraft = (status: PetStatus): GrowthDraft => ({
   category: status === 'active' ? '疫苗' : '健康',
   description: '',
   location: '',
+  manufacturer: '',
   nextReminder: '',
   note: '',
+  product: '',
   recordDate: getToday(),
-  title: '',
+  title: status === 'active' ? getDefaultRecordName('疫苗') : '',
 })
+
+type GrowthRecordEmptyExample = Pick<
+  GrowthRecord,
+  | 'category'
+  | 'completed'
+  | 'description'
+  | 'id'
+  | 'location'
+  | 'nextReminder'
+  | 'note'
+  | 'recordDate'
+  | 'title'
+>
+
+type GrowthRecordExampleTemplateKey =
+  | 'vaccine-default-example'
+  | 'deworm-default-example'
+
+type GrowthRecordsSnapshot = {
+  handledTemplateKeys: string[]
+  petId: string
+  records: GrowthRecord[]
+}
+
+const emptyGrowthRecordExamples: GrowthRecordEmptyExample[] = [
+  {
+    id: 'growth-empty-example-vaccine',
+    category: '疫苗',
+    title: '首次疫苗接种',
+    description: '完成第一次疫苗接种，记录宠物健康成长的重要阶段。',
+    recordDate: '2026-01-15',
+    completed: false,
+  },
+  {
+    id: 'growth-empty-example-deworming',
+    category: '驱虫',
+    title: '定期驱虫记录',
+    description: '完成体内外驱虫，保持日常健康状态。',
+    recordDate: '2026-03-10',
+    completed: false,
+  },
+]
+
+const templateKeyByExampleRecordId: Record<
+  string,
+  GrowthRecordExampleTemplateKey
+> = {
+  'growth-empty-example-vaccine': 'vaccine-default-example',
+  'growth-empty-example-deworming': 'deworm-default-example',
+}
+
+const isExampleGrowthRecord = (recordId: string) =>
+  emptyGrowthRecordExamples.some((record) => record.id === recordId)
+
+const growthRecordLoadRequests = new Map<string, Promise<GrowthRecord[]>>()
+
+const loadGrowthRecords = (petId: string) => {
+  const pending = growthRecordLoadRequests.get(petId)
+  if (pending) return pending
+
+  const request = listGrowthRecords(petId)
+    .then((response) =>
+      response.data.records.map((record) =>
+        backendGrowthRecordToFrontend(record),
+      ),
+    )
+    .finally(() => growthRecordLoadRequests.delete(petId))
+
+  growthRecordLoadRequests.set(petId, request)
+  return request
+}
+
+const createClientRequestId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (character) => {
+        const random = Math.floor(Math.random() * 16)
+        const value = character === 'x' ? random : (random & 0x3) | 0x8
+        return value.toString(16)
+      })
 
 const IconShell = ({ children, className = '' }: IconProps & { children: React.ReactNode }) => (
   <svg
@@ -734,14 +831,18 @@ const RecordTypeIcon = ({
 }
 
 const GrowthRecords = () => {
-  const { pet, status } = useMainPetLayout()
+  const { isPetLoading, pet, petError, status } = useMainPetLayout()
   const isMemorial = status === 'memorial'
   const petType = getPetType(pet)
   const tone = growthTones[status]
   const categories = categoriesByStatus[status]
-  const [records, setRecords] = useState<GrowthRecord[]>(() =>
-    readGrowthRecords(petType, pet.id),
-  )
+  const [growthSnapshot, setGrowthSnapshot] =
+    useState<GrowthRecordsSnapshot | null>(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [isHandlingExample, setIsHandlingExample] = useState(false)
+  const [pageError, setPageError] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('全部')
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const [isClosingDrawer, setIsClosingDrawer] = useState(false)
@@ -757,18 +858,38 @@ const GrowthRecords = () => {
   const [deleteConfirmRecordId, setDeleteConfirmRecordId] = useState<string | null>(null)
   const projectInputRef = useRef<HTMLInputElement | null>(null)
   const suppressProjectPickerFocusRef = useRef(false)
+  const addRequestIdRef = useRef<string | null>(null)
+  const convertingExampleRecordIdRef = useRef<string | null>(null)
+  const editingRecordStatusRef = useRef<PetStatus | null>(null)
+
+  const currentSnapshot =
+    growthSnapshot?.petId === pet.id ? growthSnapshot : null
+  const records = currentSnapshot?.records ?? EMPTY_GROWTH_RECORDS
+  const visibleExampleRecords = useMemo(() => {
+    if (!currentSnapshot) {
+      return []
+    }
+
+    const handledTemplateKeys = new Set(currentSnapshot.handledTemplateKeys)
+    return emptyGrowthRecordExamples.filter(
+      (example) =>
+        !handledTemplateKeys.has(templateKeyByExampleRecordId[example.id]),
+    )
+  }, [currentSnapshot])
 
   const currentRecords = useMemo(
-    () => sortRecordsByDate(records.filter((record) => record.status === status)),
-    [records, status],
+    () => sortRecordsByDate(records),
+    [records],
   )
   const openMenuRecordId = openMenu?.recordId ?? null
   const openMenuRecord = useMemo(
     () =>
       openMenuRecordId
-        ? records.find((record) => record.id === openMenuRecordId) ?? null
+        ? [...visibleExampleRecords, ...records].find(
+            (record) => record.id === openMenuRecordId,
+          ) ?? null
         : null,
-    [openMenuRecordId, records],
+    [openMenuRecordId, records, visibleExampleRecords],
   )
   const visibleRecords = useMemo(
     () =>
@@ -777,6 +898,13 @@ const GrowthRecords = () => {
         : currentRecords.filter((record) => record.category === selectedCategory),
     [currentRecords, selectedCategory],
   )
+  const displayedRecords = [...visibleExampleRecords, ...visibleRecords]
+  const shouldShowNoRecordsHint =
+    !isLoading &&
+    !pageError &&
+    Boolean(currentSnapshot) &&
+    visibleExampleRecords.length === 0 &&
+    records.length === 0
   const recentRecord = currentRecords[0]?.title || '暂无记录'
   void currentRecords.filter(
     (record) =>
@@ -787,12 +915,71 @@ const GrowthRecords = () => {
   ).length
 
   useEffect(() => {
-    setRecords(readGrowthRecords(petType, pet.id))
+    let isCurrent = true
+
+    if (petError) {
+      setIsLoading(false)
+      setPageError(petError)
+      setGrowthSnapshot(null)
+      return () => {
+        isCurrent = false
+      }
+    }
+
+    if (isPetLoading) {
+      setIsLoading(true)
+      setPageError('')
+      setGrowthSnapshot(null)
+      return () => {
+        isCurrent = false
+      }
+    }
+
+    setIsLoading(true)
+    setPageError('')
+    setGrowthSnapshot(null)
+    const petId = pet.id
+
+    void Promise.all([
+      loadGrowthRecords(petId),
+      listHandledGrowthRecordExampleTemplateKeys(petId),
+    ])
+      .then(([loadedRecords, exampleStatesResponse]) => {
+        if (!isCurrent) return
+
+        setGrowthSnapshot({
+          handledTemplateKeys: exampleStatesResponse.data.handledTemplateKeys,
+          petId,
+          records: loadedRecords,
+        })
+      })
+      .catch((error) => {
+        if (!isCurrent) return
+
+        if (error instanceof ApiError && error.status === 401) {
+          clearAccessToken()
+          clearCurrentPetId()
+          navigateTo('/login')
+          return
+        }
+
+        setPageError('成长记录加载失败，请稍后重试')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [isPetLoading, pet.id, petError])
+
+  useEffect(() => {
     setOpenMenu(null)
     setProjectPicker(null)
     setDatePicker(null)
     setDeleteConfirmRecordId(null)
-  }, [pet.id, petType])
+  }, [pet.id])
 
   useEffect(() => {
     setSelectedCategory('全部')
@@ -835,25 +1022,27 @@ const GrowthRecords = () => {
     }
   }, [])
 
-  const persistRecords = (nextRecords: GrowthRecord[]) => {
-    setRecords(nextRecords)
-    setStorageItem(STORAGE_KEYS.growthRecords, nextRecords)
-  }
-
   const openAddDrawer = () => {
     setDrawerMode('add')
     setEditingRecordId(null)
+    convertingExampleRecordIdRef.current = null
+    editingRecordStatusRef.current = null
     setDraft(getInitialDraft(status))
     setErrors({})
     setOpenMenu(null)
     setProjectPicker(null)
     setDatePicker(null)
     setDeleteConfirmRecordId(null)
+    addRequestIdRef.current = createClientRequestId()
     setIsClosingDrawer(false)
     setIsDrawerOpen(true)
   }
 
-  function closeDrawer() {
+  function closeDrawer(force = false) {
+    if (isSaving && !force) {
+      return
+    }
+
     if (!isDrawerOpen) {
       setIsClosingDrawer(false)
       return
@@ -867,20 +1056,39 @@ const GrowthRecords = () => {
       setIsClosingDrawer(false)
       setDrawerMode('add')
       setEditingRecordId(null)
+      addRequestIdRef.current = null
+      convertingExampleRecordIdRef.current = null
+      editingRecordStatusRef.current = null
       setDraft(getInitialDraft(status))
       setErrors({})
     }, 260)
   }
 
   const openEditDrawer = (record: GrowthRecord) => {
+    const isProjectRecord = Boolean(getProjectKind(record.category))
+    const recordNote = record.note || ''
+    const productDisplay = getRecordProductDisplay(record)
+    const fallbackNote =
+      isProjectRecord && record.description.trim() === productDisplay
+        ? ''
+        : record.description
+    const parsedProject =
+      isProjectRecord && productDisplay !== recordNote.trim()
+        ? parseProjectTitle(productDisplay)
+        : { manufacturer: '', product: '' }
+
     setDrawerMode('edit')
     setEditingRecordId(record.id)
+    convertingExampleRecordIdRef.current = null
+    editingRecordStatusRef.current = record.status
     setDraft({
       category: record.category,
-      description: record.description,
+      description: isProjectRecord ? '' : record.description,
       location: record.location || '',
+      manufacturer: parsedProject.manufacturer,
       nextReminder: record.nextReminder || '',
-      note: record.note || '',
+      note: recordNote || fallbackNote || '',
+      product: parsedProject.product,
       recordDate: record.recordDate,
       title: record.title,
     })
@@ -889,6 +1097,33 @@ const GrowthRecords = () => {
     setProjectPicker(null)
     setDatePicker(null)
     setDeleteConfirmRecordId(null)
+    addRequestIdRef.current = null
+    setIsClosingDrawer(false)
+    setIsDrawerOpen(true)
+  }
+
+  const openExampleDrawer = (record: GrowthRecordEmptyExample) => {
+    setDrawerMode('add')
+    setEditingRecordId(null)
+    convertingExampleRecordIdRef.current = record.id
+    editingRecordStatusRef.current = null
+    setDraft({
+      category: record.category,
+      description: '',
+      location: record.location || '',
+      manufacturer: '',
+      nextReminder: record.nextReminder || '',
+      note: record.description,
+      product: '',
+      recordDate: record.recordDate,
+      title: record.title,
+    })
+    setErrors({})
+    setOpenMenu(null)
+    setProjectPicker(null)
+    setDatePicker(null)
+    setDeleteConfirmRecordId(null)
+    addRequestIdRef.current = createClientRequestId()
     setIsClosingDrawer(false)
     setIsDrawerOpen(true)
   }
@@ -915,9 +1150,26 @@ const GrowthRecords = () => {
     }))
   }
 
+  const updateProjectValues = (product: string, manufacturer: string) => {
+    setDraft((currentDraft) => ({
+      ...currentDraft,
+      manufacturer,
+      product,
+    }))
+  }
+
+  const updateProjectInput = (value: string) => {
+    const { manufacturer, product } = parseProjectTitle(value)
+    updateProjectValues(product, manufacturer)
+  }
+
   const selectCategory = (category: string) => {
     const currentProjectKind = getProjectKind(draft.category)
     const nextProjectKind = getProjectKind(category)
+    const currentDefaultTitle = getDefaultRecordName(draft.category)
+    const nextDefaultTitle = getDefaultRecordName(category)
+    const shouldUpdateDefaultTitle =
+      !draft.title.trim() || draft.title === currentDefaultTitle
 
     clearError('category')
     setDraft((currentDraft) => ({
@@ -925,6 +1177,14 @@ const GrowthRecords = () => {
       category,
       description:
         currentProjectKind === nextProjectKind ? currentDraft.description : '',
+      manufacturer:
+        currentProjectKind === nextProjectKind
+          ? currentDraft.manufacturer
+          : '',
+      product:
+        currentProjectKind === nextProjectKind ? currentDraft.product : '',
+      title:
+        shouldUpdateDefaultTitle ? nextDefaultTitle : currentDraft.title,
     }))
     setProjectPicker(null)
   }
@@ -933,7 +1193,7 @@ const GrowthRecords = () => {
     kind: ProjectPickerState['kind'],
     element: HTMLElement,
   ) => {
-    const position = getProjectPickerPosition(element, kind)
+    const position = getProjectPickerPosition(element)
 
     setDatePicker(null)
     setOpenMenu(null)
@@ -976,15 +1236,11 @@ const GrowthRecords = () => {
   }
 
   const selectVaccineName = (vaccineName: string) => {
-    const currentSelection = parseVaccineDescription(draft.description)
     const isOther = vaccineName === '其他'
 
-    updateDraft(
-      'description',
-      buildVaccineDescription(
-        isOther ? '' : vaccineName,
-        isOther ? '' : currentSelection.manufacturer,
-      ),
+    updateProjectValues(
+      isOther ? '' : vaccineName,
+      isOther ? '' : draft.manufacturer,
     )
 
     if (isOther) {
@@ -993,16 +1249,12 @@ const GrowthRecords = () => {
     }
   }
 
-  const selectVaccineManufacturer = (manufacturer: string) => {
-    const currentSelection = parseVaccineDescription(draft.description)
+  const selectProjectManufacturer = (manufacturer: string) => {
     const isOther = manufacturer === '其他'
 
-    updateDraft(
-      'description',
-      buildVaccineDescription(
-        currentSelection.vaccineName,
-        isOther ? '' : manufacturer,
-      ),
+    updateProjectValues(
+      draft.product,
+      isOther ? '' : manufacturer,
     )
 
     if (isOther) {
@@ -1014,7 +1266,7 @@ const GrowthRecords = () => {
   const selectDewormingProject = (projectName: string) => {
     const isOther = projectName === '其他'
 
-    updateDraft('description', isOther ? '' : projectName)
+    updateProjectValues(isOther ? '' : projectName, draft.manufacturer)
 
     if (isOther) {
       setProjectPicker(null)
@@ -1042,46 +1294,209 @@ const GrowthRecords = () => {
     return Object.keys(nextErrors).length === 0
   }
 
-  const saveRecord = () => {
+  const saveRecord = async () => {
+    if (isSaving) {
+      return
+    }
+
     setDatePicker(null)
 
     if (!validateDraft()) {
       return
     }
 
-    const nextRecord: GrowthRecord = {
-      id: editingRecordId || `growth-${Date.now()}`,
+    const createNextReminder = isMemorial
+      ? undefined
+      : draft.nextReminder || undefined
+    const updateNextReminder = isMemorial
+      ? undefined
+      : draft.nextReminder || null
+    const convertingExampleRecordId = convertingExampleRecordIdRef.current
+    const recordStatus =
+      drawerMode === 'edit' && editingRecordStatusRef.current
+        ? editingRecordStatusRef.current
+        : status
+    const isProjectRecord = Boolean(getProjectKind(draft.category))
+    const generatedProjectTitle = buildProjectTitle(
+      draft.product,
+      draft.manufacturer,
+    )
+    const input = {
       petId: pet.id,
-      category: draft.category,
+      type: draft.category,
       title: draft.title.trim(),
-      description: draft.description.trim() || draft.title.trim(),
+      description: isProjectRecord
+        ? generatedProjectTitle || undefined
+        : draft.description.trim() || draft.title.trim(),
       recordDate: draft.recordDate,
-      nextReminder: isMemorial ? undefined : draft.nextReminder || undefined,
+      nextReminder: createNextReminder,
       location: draft.location.trim() || undefined,
       note: draft.note.trim() || undefined,
       completed: true,
-      status,
+      status: frontendStatusToBackendStatus(recordStatus),
     }
 
-    const nextRecords =
-      drawerMode === 'edit' && editingRecordId
-        ? records.map((record) =>
-            record.id === editingRecordId ? nextRecord : record,
-          )
-        : [nextRecord, ...records]
+    try {
+      setIsSaving(true)
+      setPageError('')
 
-    persistRecords(nextRecords)
+      if (drawerMode === 'edit' && editingRecordId) {
+        const response = await updateGrowthRecord(editingRecordId, {
+          type: input.type,
+          title: input.title,
+          description:
+            isProjectRecord && !generatedProjectTitle
+              ? null
+              : input.description,
+          recordDate: input.recordDate,
+          nextReminder: updateNextReminder,
+          location: input.location,
+          note: input.note,
+          completed: input.completed,
+          status: input.status,
+        })
+        const updatedRecord = backendGrowthRecordToFrontend(response.data.record)
+        setGrowthSnapshot((currentSnapshot) =>
+          currentSnapshot?.petId === pet.id
+            ? {
+                ...currentSnapshot,
+                records: currentSnapshot.records.map((record) =>
+                  record.id === editingRecordId ? updatedRecord : record,
+                ),
+              }
+            : currentSnapshot,
+        )
+      } else {
+        const clientRequestId =
+          addRequestIdRef.current ||
+          (addRequestIdRef.current = createClientRequestId())
+        const templateKey = convertingExampleRecordId
+          ? templateKeyByExampleRecordId[convertingExampleRecordId]
+          : undefined
+        const response = await createGrowthRecord({
+          ...input,
+          clientRequestId,
+          templateKey,
+        })
+        const createdRecord = backendGrowthRecordToFrontend(response.data.record)
+        setGrowthSnapshot((currentSnapshot) => {
+          if (currentSnapshot?.petId !== pet.id) {
+            return currentSnapshot
+          }
+
+          return {
+            ...currentSnapshot,
+            handledTemplateKeys: templateKey
+              ? Array.from(
+                  new Set([...currentSnapshot.handledTemplateKeys, templateKey]),
+                )
+              : currentSnapshot.handledTemplateKeys,
+            records: [
+              createdRecord,
+              ...currentSnapshot.records.filter(
+                (record) => record.id !== createdRecord.id,
+              ),
+            ],
+          }
+        })
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearAccessToken()
+        clearCurrentPetId()
+        navigateTo('/login')
+        return
+      }
+
+      setPageError('成长记录保存失败，请稍后重试')
+      return
+    } finally {
+      setIsSaving(false)
+    }
     setSelectedCategory('全部')
-    closeDrawer()
+    closeDrawer(true)
   }
 
-  const deleteRecord = (recordId: string) => {
-    persistRecords(records.filter((record) => record.id !== recordId))
+  const deleteRecord = async (recordId: string) => {
+    if (isDeleting) return
+
+    try {
+      setIsDeleting(true)
+      setPageError('')
+      await deleteGrowthRecordRequest(recordId)
+      setGrowthSnapshot((currentSnapshot) =>
+        currentSnapshot?.petId === pet.id
+          ? {
+              ...currentSnapshot,
+              records: currentSnapshot.records.filter(
+                (record) => record.id !== recordId,
+              ),
+            }
+          : currentSnapshot,
+      )
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearAccessToken()
+        clearCurrentPetId()
+        navigateTo('/login')
+        return
+      }
+
+      setPageError('成长记录删除失败，请稍后重试')
+      return
+    } finally {
+      setIsDeleting(false)
+    }
+
     setOpenMenu(null)
     setDeleteConfirmRecordId(null)
 
     if (editingRecordId === recordId) {
       closeDrawer()
+    }
+  }
+
+  const deleteExampleRecord = async (recordId: string) => {
+    const templateKey = templateKeyByExampleRecordId[recordId]
+    if (!templateKey || isHandlingExample) {
+      return
+    }
+
+    try {
+      setIsHandlingExample(true)
+      setPageError('')
+      const response = await handleGrowthRecordExample({
+        petId: pet.id,
+        templateKey,
+      })
+      setGrowthSnapshot((currentSnapshot) => {
+        if (currentSnapshot?.petId !== pet.id) {
+          return currentSnapshot
+        }
+
+        return {
+          ...currentSnapshot,
+          handledTemplateKeys: Array.from(
+            new Set([
+              ...currentSnapshot.handledTemplateKeys,
+              ...response.data.handledTemplateKeys,
+            ]),
+          ),
+        }
+      })
+      setOpenMenu(null)
+      setDeleteConfirmRecordId(null)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        clearAccessToken()
+        clearCurrentPetId()
+        navigateTo('/login')
+        return
+      }
+
+      setPageError('成长记录示例处理失败，请稍后重试')
+    } finally {
+      setIsHandlingExample(false)
     }
   }
 
@@ -1092,7 +1507,7 @@ const GrowthRecords = () => {
   const projectFieldCopy = getProjectFieldCopy(draft.category, isMemorial)
   const vaccineOptions = vaccineOptionsByPetType[petType]
   const dewormingOptions = dewormingOptionsByPetType[petType]
-  const selectedVaccine = parseVaccineDescription(draft.description)
+  const projectTitle = buildProjectTitle(draft.product, draft.manufacturer)
 
   return (
     <section className="relative h-full overflow-hidden px-8 py-7 text-stone-800">
@@ -1207,7 +1622,8 @@ const GrowthRecords = () => {
             </div>
 
             <button
-              className={`flex h-11 shrink-0 items-center gap-2 rounded-full px-5 text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${tone.button}`}
+              className={`flex h-11 shrink-0 items-center gap-2 rounded-full px-5 text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 ${tone.button}`}
+              disabled={isSaving || isPetLoading || isLoading || Boolean(pageError)}
               onClick={openAddDrawer}
               type="button"
             >
@@ -1217,8 +1633,22 @@ const GrowthRecords = () => {
           </div>
 
           <div className="growth-record-scroll mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto pb-6 pr-2">
-            {visibleRecords.length > 0 ? (
-              visibleRecords.map((record) => (
+            {isLoading || pageError || !currentSnapshot ? (
+              <div className={`flex h-full min-h-[220px] items-center justify-center rounded-[30px] border border-dashed ${tone.border} bg-white/62 px-6 text-center`}>
+                <p
+                  className={`text-sm font-black ${
+                    pageError ? 'text-stone-500' : 'text-stone-400'
+                  }`}
+                >
+                  {pageError || '正在加载成长记录...'}
+                </p>
+              </div>
+            ) : displayedRecords.length > 0 ? (
+              <>
+                {displayedRecords.map((record) => {
+                  const isExampleRecord = isExampleGrowthRecord(record.id)
+
+                  return (
                 <article
                   className={`group relative flex items-center gap-4 rounded-[28px] border border-white/78 bg-white/84 p-4 ${tone.glow} backdrop-blur transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white/94`}
                   key={record.id}
@@ -1230,23 +1660,35 @@ const GrowthRecords = () => {
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <h3 className="truncate text-base font-black text-stone-900">
-                        {record.title}
+                        {getRecordMainLine(record)}
                       </h3>
                       <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-black ${tone.soft} ${tone.accent}`}>
                         {record.category}
                       </span>
                     </div>
                     <p className="mt-1 line-clamp-1 text-sm font-semibold text-stone-500">
-                      {record.description}
+                      {getRecordSubtitle(record)}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2 text-xs font-bold text-stone-400">
-                      <span>记录日期：{formatDate(record.recordDate)}</span>
+                      <span>
+                        {getRecordDateLabel(record.category)}：
+                        {formatDate(record.recordDate)}
+                      </span>
                       {record.location ? <span>地点：{record.location}</span> : null}
                     </div>
                   </div>
 
                   <div className="flex w-[150px] shrink-0 flex-col items-end gap-2 text-right">
-                    {isMemorial ? (
+                    {isExampleRecord ? (
+                      <>
+                        <span className={`rounded-full px-3 py-1 text-xs font-black ${tone.soft} ${tone.accent}`}>
+                          未完成
+                        </span>
+                        <span className="text-xs font-bold text-stone-400">
+                          下次提醒：无需提醒
+                        </span>
+                      </>
+                    ) : isMemorial ? (
                       <>
                         <span className={`rounded-full px-3 py-1 text-xs font-black ${tone.soft} ${tone.accent}`}>
                           {formatDate(record.recordDate)}
@@ -1299,11 +1741,15 @@ const GrowthRecords = () => {
                     <MoreIcon className="h-5 w-5" />
                   </button>
                 </article>
-              ))
+                  )
+                })}
+              </>
             ) : (
               <div className={`flex h-full min-h-[220px] items-center justify-center rounded-[30px] border border-dashed ${tone.border} bg-white/62 px-6 text-center`}>
                 <p className="text-sm font-black text-stone-500">
-                  当前分类还没有记录。
+                  {shouldShowNoRecordsHint
+                    ? '还没有成长记录，可以添加疫苗、驱虫或体检记录'
+                    : '当前分类还没有记录。'}
                 </p>
               </div>
             )}
@@ -1337,8 +1783,20 @@ const GrowthRecords = () => {
                       取消
                     </button>
                     <button
-                      className={`h-8 flex-1 rounded-full text-xs font-black text-white transition hover:-translate-y-0.5 active:scale-[0.97] ${tone.button}`}
-                      onClick={() => deleteRecord(openMenuRecord.id)}
+                      className={`h-8 flex-1 rounded-full text-xs font-black text-white transition hover:-translate-y-0.5 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 ${tone.button}`}
+                      disabled={
+                        isExampleGrowthRecord(openMenuRecord.id)
+                          ? isHandlingExample
+                          : isDeleting
+                      }
+                      onClick={() => {
+                        if (isExampleGrowthRecord(openMenuRecord.id)) {
+                          void deleteExampleRecord(openMenuRecord.id)
+                          return
+                        }
+
+                        void deleteRecord(openMenuRecord.id)
+                      }}
                       type="button"
                     >
                       删除
@@ -1349,7 +1807,14 @@ const GrowthRecords = () => {
                 <div className="space-y-2">
                   <button
                     className={`flex h-9 w-full items-center justify-center rounded-full text-sm font-black transition hover:-translate-y-0.5 active:scale-[0.97] ${tone.hover} ${tone.accent}`}
-                    onClick={() => openEditDrawer(openMenuRecord)}
+                    onClick={() => {
+                      if (isExampleGrowthRecord(openMenuRecord.id)) {
+                        openExampleDrawer(openMenuRecord as GrowthRecordEmptyExample)
+                        return
+                      }
+
+                      openEditDrawer(openMenuRecord as GrowthRecord)
+                    }}
                     type="button"
                   >
                     编辑
@@ -1388,8 +1853,7 @@ const GrowthRecords = () => {
                     </p>
                     <div className="mt-2 grid max-h-[144px] grid-cols-2 gap-2 overflow-y-auto pr-1">
                       {vaccineOptions.map((option) => {
-                        const isSelected =
-                          selectedVaccine.vaccineName === option
+                        const isSelected = draft.product === option
 
                         return (
                           <button
@@ -1413,8 +1877,7 @@ const GrowthRecords = () => {
                     </p>
                     <div className="mt-2 grid max-h-[126px] grid-cols-1 gap-2 overflow-y-auto pr-1">
                       {vaccineManufacturerOptions.map((option) => {
-                        const isSelected =
-                          selectedVaccine.manufacturer === option
+                        const isSelected = draft.manufacturer === option
 
                         return (
                           <button
@@ -1422,7 +1885,7 @@ const GrowthRecords = () => {
                               isSelected ? tone.chipActive : tone.chipInactive
                             }`}
                             key={option}
-                            onClick={() => selectVaccineManufacturer(option)}
+                            onClick={() => selectProjectManufacturer(option)}
                             type="button"
                           >
                             {option}
@@ -1433,29 +1896,55 @@ const GrowthRecords = () => {
                   </div>
                 </>
               ) : (
-                <div>
-                  <p className={`text-xs font-black ${tone.accent}`}>
-                    驱虫药 / 项目
-                  </p>
-                  <div className="mt-2 grid max-h-[228px] grid-cols-2 gap-2 overflow-y-auto pr-1">
-                    {dewormingOptions.map((option) => {
-                      const isSelected = draft.description === option
+                <>
+                  <div>
+                    <p className={`text-xs font-black ${tone.accent}`}>
+                      驱虫药 / 项目
+                    </p>
+                    <div className="mt-2 grid max-h-[120px] grid-cols-2 gap-2 overflow-y-auto pr-1">
+                      {dewormingOptions.map((option) => {
+                        const isSelected = draft.product === option
 
-                      return (
-                        <button
-                          className={`min-h-8 rounded-full px-3 py-1.5 text-xs font-black transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${
-                            isSelected ? tone.chipActive : tone.chipInactive
-                          }`}
-                          key={option}
-                          onClick={() => selectDewormingProject(option)}
-                          type="button"
-                        >
-                          {option}
-                        </button>
-                      )
-                    })}
+                        return (
+                          <button
+                            className={`min-h-8 rounded-full px-3 py-1.5 text-xs font-black transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${
+                              isSelected ? tone.chipActive : tone.chipInactive
+                            }`}
+                            key={option}
+                            onClick={() => selectDewormingProject(option)}
+                            type="button"
+                          >
+                            {option}
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
+
+                  <div className="mt-4 border-t border-stone-100 pt-3">
+                    <p className={`text-xs font-black ${tone.accent}`}>
+                      生产厂商
+                    </p>
+                    <div className="mt-2 grid max-h-[110px] grid-cols-1 gap-2 overflow-y-auto pr-1">
+                      {vaccineManufacturerOptions.map((option) => {
+                        const isSelected = draft.manufacturer === option
+
+                        return (
+                          <button
+                            className={`min-h-8 rounded-full px-3 py-1.5 text-left text-xs font-black transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${
+                              isSelected ? tone.chipActive : tone.chipInactive
+                            }`}
+                            key={option}
+                            onClick={() => selectProjectManufacturer(option)}
+                            type="button"
+                          >
+                            {option}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                </>
               )}
 
               <div className="mt-4 flex items-center justify-between gap-3 border-t border-stone-100 pt-3">
@@ -1489,7 +1978,7 @@ const GrowthRecords = () => {
 
       {isDrawerOpen
         ? createPortal(
-            <div className="fixed inset-0 z-[80]" onClick={closeDrawer}>
+            <div className="fixed inset-0 z-[80]" onClick={() => closeDrawer()}>
               <div
                 className="absolute inset-0 bg-black/42"
                 style={{
@@ -1530,7 +2019,7 @@ const GrowthRecords = () => {
                   <button
                     aria-label="关闭成长记录抽屉"
                     className={`flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/80 text-lg font-black text-stone-500 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-105 hover:shadow-md active:scale-95 ${tone.hover}`}
-                    onClick={closeDrawer}
+                    onClick={() => closeDrawer()}
                     type="button"
                   >
                     ×
@@ -1600,9 +2089,14 @@ const GrowthRecords = () => {
                         className={`${inputBaseClass} mt-0 ${
                           projectKind ? 'pr-11' : ''
                         }`}
-                        onChange={(event) =>
+                        onChange={(event) => {
+                          if (projectKind) {
+                            updateProjectInput(event.target.value)
+                            return
+                          }
+
                           updateDraft('description', event.target.value)
-                        }
+                        }}
                         onFocus={(event) => {
                           if (projectKind) {
                             if (suppressProjectPickerFocusRef.current) {
@@ -1616,16 +2110,14 @@ const GrowthRecords = () => {
                           }
                         }}
                         placeholder={
-                          draft.description
-                            ? projectFieldCopy.placeholder
-                            : projectKind === 'vaccine'
-                              ? '选择疫苗类型和生产厂商'
-                              : projectKind === 'deworming'
-                                ? '选择驱虫药或项目'
-                                : projectFieldCopy.placeholder
+                          projectKind === 'vaccine'
+                            ? '选择疫苗类型和生产厂商'
+                            : projectKind === 'deworming'
+                              ? '选择驱虫药和生产厂商'
+                              : projectFieldCopy.placeholder
                         }
                         ref={projectInputRef}
-                        value={draft.description}
+                        value={projectKind ? projectTitle : draft.description}
                       />
                       {projectKind ? (
                         <button
@@ -1734,14 +2226,15 @@ const GrowthRecords = () => {
                 <div className="flex gap-3 border-t border-stone-100 px-6 py-5">
                   <button
                     className="h-11 flex-1 rounded-full border border-stone-200 bg-white/86 text-sm font-black text-stone-600 transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white active:scale-[0.97]"
-                    onClick={closeDrawer}
+                    onClick={() => closeDrawer()}
                     type="button"
                   >
                     取消
                   </button>
                   <button
                     className={`h-11 flex-1 rounded-full text-sm font-black text-white transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.97] ${tone.button}`}
-                    onClick={saveRecord}
+                    disabled={isSaving}
+                    onClick={() => void saveRecord()}
                     type="button"
                   >
                     保存记录

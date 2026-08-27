@@ -200,7 +200,7 @@ Phase 5 connects the existing front-end account and pet creation flow to the Nes
 - CreatePet creates pets through the backend Pets API.
 - Home loads the current user's pets from the backend.
 - localStorage stores only `pet_memory_access_token` and `pet_memory_current_pet_id` for Auth/Pets.
-- Timeline, Album, Diary, and GrowthRecords still use demo/mock data until later backend phases.
+- At the end of Phase 5, Timeline, Album, Diary, and GrowthRecords remained demo/mock-driven pending later backend phases.
 
 Front-end API base URL is configured with:
 
@@ -217,4 +217,14 @@ Phase 6 adds real image upload for the CreatePet avatar flow:
 - Uploaded file metadata is stored in PostgreSQL.
 - CreatePet sends the returned image URL as `avatarUrl` when creating a pet.
 - localStorage does not store base64 image data or full image files.
-- Album, Timeline, Diary, GrowthRecords, and AI upload flows are not backend-integrated in this phase.
+- At the end of Phase 6, Album, Timeline, Diary, GrowthRecords, and AI upload flows had not yet been backend-integrated.
+
+## Phase 9 Growth Records Backend Integration
+
+Phase 9 connects the existing Growth Records page to authenticated PostgreSQL persistence:
+
+- Growth records support pet-scoped create, list, detail, update, and delete operations.
+- Records are isolated by the authenticated user and the owned pet.
+- The existing Growth Records drawer, active/memorial themes, categories, and edit/delete interactions are preserved.
+- The page now reads from the backend and does not persist Growth Records in localStorage.
+- Automated E2E coverage exercises real registration, login, JWT authentication, pet creation, Prisma, and PostgreSQL with unique test data and targeted cleanup.

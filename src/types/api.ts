@@ -110,3 +110,51 @@ export type UpdateAlbumPhotoInput = Partial<
 > & {
   note?: string | null
 }
+
+export type BackendGrowthRecord = {
+  id: string
+  petId: string
+  type: string
+  title: string
+  description?: string | null
+  recordDate: string
+  nextReminder?: string | null
+  location?: string | null
+  note?: string | null
+  completed: boolean
+  status: BackendPetStatus
+  clientRequestId?: string | null
+  templateKey?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type CreateGrowthRecordInput = {
+  petId: string
+  type: string
+  title: string
+  description?: string
+  recordDate: string
+  nextReminder?: string
+  location?: string
+  note?: string
+  completed?: boolean
+  status: BackendPetStatus
+  clientRequestId: string
+  templateKey?: string
+}
+
+export type UpdateGrowthRecordInput = Omit<
+  Partial<
+    Omit<CreateGrowthRecordInput, 'petId' | 'clientRequestId' | 'templateKey'>
+  >,
+  'description' | 'nextReminder'
+> & {
+  description?: string | null
+  nextReminder?: string | null
+}
+
+export type HandleGrowthRecordExampleInput = {
+  petId: string
+  templateKey: 'vaccine-default-example' | 'deworm-default-example'
+}

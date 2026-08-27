@@ -33,3 +33,29 @@ Status: ready for manual acceptance (2026-07-14). No commit or push was created.
 - An upload that succeeds before Album record creation later fails is intentionally retained for retry; if abandoned, it can be an orphaned UploadFile/physical file.
 - Album deletion removes only the AlbumPhoto record. It intentionally retains the UploadFile and physical file because reference-counted cleanup has not been designed.
 - Local static upload URLs remain public under the existing Phase 6 serving convention; authenticated Album endpoints still enforce record ownership.
+
+# Phase 9 — Growth Records backend integration
+
+Status: ready for manual acceptance (2026-07-14). No commit or push was created.
+
+## Implemented
+
+- Added authenticated Growth Records CRUD API endpoints and pet/user ownership checks.
+- Added the `GrowthRecord` Prisma model with User and Pet relations, date-only fields, safe foreign keys, indexes, and idempotent create support.
+- Connected the existing Growth Records page to backend persistence without redesigning its themes, cards, drawer, filters, edit flow, or delete flow.
+- Removed Growth Records demo seeding and localStorage as the page data source.
+- Added real AppModule E2E coverage for registration, login, JWTs, Pets, Prisma, PostgreSQL, Growth Records CRUD, date handling, ownership, and targeted cleanup.
+
+## Migration
+
+- `20260714140000_add_growth_records`
+- Additive only: creates `GrowthRecord`, its indexes, and User/Pet foreign keys. No prior migration was changed and no data was removed.
+
+## Verification
+
+- Prisma format, validate, and migration status passed; five migrations are applied.
+- Root and backend build/lint passed.
+- Backend unit tests: 6 suites / 25 tests passed.
+- Growth Records E2E: 1 suite / 6 tests passed.
+- Full backend E2E: 4 suites / 23 tests passed.
+- Real E2E uses unique users and targeted cleanup only; no database reset was used.

@@ -72,6 +72,8 @@ export type DiaryEntry = {
 export type GrowthRecord = {
   id: string
   petId: string
+  clientRequestId?: string
+  templateKey?: string
   category: string
   title: string
   description: string

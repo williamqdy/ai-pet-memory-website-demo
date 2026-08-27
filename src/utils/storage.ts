@@ -1,7 +1,6 @@
 import {
   mockAlbumPhotos,
   mockDiaryEntries,
-  mockGrowthRecords,
   mockPet,
   mockTimelineEvents,
   mockUser,
@@ -15,7 +14,6 @@ export const STORAGE_KEYS = {
   timelineEvents: 'petMemory:timelineEvents',
   albumPhotos: 'petMemory:albumPhotos',
   diaryEntries: 'petMemory:diaryEntries',
-  growthRecords: 'petMemory:growthRecords',
 } as const
 
 export const SESSION_STORAGE_KEYS = {
@@ -127,7 +125,6 @@ export const initializeDemoStorage = () => {
   getOrSeedStorageItem(STORAGE_KEYS.timelineEvents, mockTimelineEvents)
   getOrSeedStorageItem(STORAGE_KEYS.albumPhotos, mockAlbumPhotos)
   getOrSeedStorageItem(STORAGE_KEYS.diaryEntries, mockDiaryEntries)
-  getOrSeedStorageItem(STORAGE_KEYS.growthRecords, mockGrowthRecords)
 
   if (storage.getItem(STORAGE_KEYS.status) === null) {
     setPetStatus(mockPet.status)
