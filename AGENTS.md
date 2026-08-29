@@ -1,5 +1,12 @@
 # AGENTS
 
+> **Current roadmap authority (2026-08):** `docs/ROADMAP.md` is the single
+> source of truth for Phase numbering, scope, and product direction. If it
+> conflicts with this historical document, `docs/ROADMAP.md` takes precedence.
+> Diary has been removed from the product: do not implement, restore, route to,
+> or add navigation for Diary. Real business data must use the backend API and
+> PostgreSQL rather than browser storage.
+
 ## 1. Project Identity
 
 This is a React + Vite + TypeScript + Tailwind CSS front-end demo for an AI pet memory website.
@@ -23,11 +30,15 @@ Do not add backend, database, real authentication, payment system, or external A
 
 Before implementing or modifying pages, read:
 
-1. PRODUCT_SPEC.md
-2. DESIGN_MAP.md
-3. TASKS.md
-4. AGENTS.md
+1. docs/ROADMAP.md
+2. docs/PROGRESS.md
+3. AGENTS.md
+4. PRODUCT_SPEC.md and DESIGN_MAP.md when relevant to the requested page
 5. DESIGN_SYSTEM.md for UI, interaction, and component consistency
+
+`TASKS.md` is a historical front-end checklist. Its Phase numbering and any
+Diary or localStorage business-data instructions must not be used for current
+development.
 
 Use design images in:
 

@@ -1,5 +1,10 @@
 # Project Tasks
 
+> **Historical archive — not the current roadmap.** This checklist reflects the
+> original front-end Demo plan. Its Phase numbering, Diary scope, and
+> localStorage data rules have been superseded by `docs/ROADMAP.md`. Do not use
+> this file to select or define a current development Phase.
+
 ## Phase 0: Preparation
 
 - [ ] Confirm all design reference images are placed in `public/images/design-reference/`
