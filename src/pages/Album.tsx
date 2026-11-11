@@ -144,7 +144,7 @@ const setStoredAlbumCarouselIndex = (status: PetStatus, index: number) => {
 const getSafeCarouselIndex = (index: number, total: number) =>
   total > 0 && index >= 0 && index < total ? index : 0
 
-const photoClickDelayMs = 220
+const photoClickDelayMs = 300
 
 const getInitialCarouselIndexes = (): Record<PetStatus, number> => ({
   active: getStoredAlbumCarouselIndex('active'),
@@ -374,6 +374,7 @@ type PhotoCardProps = {
     photo: AlbumDisplayPhoto,
     event: React.MouseEvent<HTMLElement>,
   ) => void
+  onPhotoContextMenu?: () => void
   photo: AlbumDisplayPhoto
   tone: AlbumTone
 }
@@ -383,6 +384,7 @@ const PhotoCard = ({
   className = '',
   isFeatured = false,
   onPhotoClick,
+  onPhotoContextMenu,
   photo,
   tone,
 }: PhotoCardProps) => (
@@ -390,6 +392,7 @@ const PhotoCard = ({
     className={`group relative cursor-pointer overflow-hidden rounded-[28px] border border-white/72 bg-white/70 ${tone.glow} backdrop-blur transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_24px_58px_rgba(87,66,40,0.16)] active:scale-[0.99] ${className}`}
     data-album-photo-card
     onClick={(event) => onPhotoClick?.(photo, event)}
+    onContextMenu={() => onPhotoContextMenu?.()}
     onDoubleClick={(event) => {
       event.preventDefault()
       event.stopPropagation()
@@ -586,7 +589,7 @@ const Album = () => {
       }
     }
 
-    if (isPetLoading || pet.id === 'pet-naitang') {
+    if (isPetLoading) {
       setHasHydratedAlbum(false)
       setPageError('')
       return () => {
@@ -835,11 +838,22 @@ const Album = () => {
     setSelectedAlbumPhoto(null)
   }
 
+  const handlePhotoContextMenu = () => {
+    clearPendingPhotoClick()
+    suppressNextPhotoClickRef.current = true
+  }
+
   const handlePhotoClick = (
     photo: AlbumDisplayPhoto,
     event: React.MouseEvent<HTMLElement>,
   ) => {
     event.stopPropagation()
+
+    if (suppressNextPhotoClickRef.current) {
+      clearPendingPhotoClick()
+      suppressNextPhotoClickRef.current = false
+      return
+    }
 
     if (event.detail >= 2) {
       clearPendingPhotoClick()
@@ -864,33 +878,6 @@ const Album = () => {
       setSelectedAlbumPhoto(photo)
       photoClickTimerRef.current = null
     }, photoClickDelayMs)
-  }
-
-  const handleThumbnailClick = (
-    photo: AlbumDisplayPhoto,
-    event: React.MouseEvent<HTMLElement>,
-  ) => {
-    event.stopPropagation()
-
-    if (event.detail >= 2) {
-      clearPendingPhotoClick()
-      suppressNextPhotoClickRef.current = false
-      openPhotoActionPopover(photo, event.clientX, event.clientY)
-      return
-    }
-
-    const photoIndex = displayPhotos.findIndex(
-      (currentPhoto) => currentPhoto.id === photo.id,
-    )
-
-    if (photoIndex < 0) {
-      return
-    }
-
-    clearPendingPhotoClick()
-    actionPopoverRef.current = null
-    setActionPopover(null)
-    setCarouselIndexForCurrentStatus(photoIndex)
   }
 
   const deletePhoto = async (photo: AlbumDisplayPhoto) => {
@@ -1332,6 +1319,7 @@ const Album = () => {
                 isFeatured
                 key={featuredPhoto.id}
                 onPhotoClick={handlePhotoClick}
+                onPhotoContextMenu={handlePhotoContextMenu}
                 photo={featuredPhoto}
                 tone={tone}
               />
@@ -1378,7 +1366,8 @@ const Album = () => {
                         : ''
                     }`}
                     key={photo.id}
-                    onPhotoClick={handleThumbnailClick}
+                    onPhotoClick={handlePhotoClick}
+                    onPhotoContextMenu={handlePhotoContextMenu}
                     photo={photo}
                     tone={tone}
                   />
@@ -1471,7 +1460,7 @@ const Album = () => {
               <div
                 className="absolute inset-0 bg-black/38"
                 style={{
-                  animation: 'albumDetailOverlayIn 220ms ease-out both',
+                  animation: 'albumDetailOverlayIn 180ms ease-out both',
                 }}
               />
               <section
@@ -1479,7 +1468,7 @@ const Album = () => {
                 onClick={(event) => event.stopPropagation()}
                 style={{
                   animation:
-                    'albumDetailModalIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
+                    'albumDetailModalIn 210ms cubic-bezier(0.22, 1, 0.36, 1) both',
                 }}
               >
                 <div className="flex items-start justify-between gap-4">

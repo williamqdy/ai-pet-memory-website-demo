@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, ReactNode, RefObject } from 'react'
 import type {
-  AiReferenceImageMeta,
   Pet,
   PetNeuteredStatus,
   PetSex,
@@ -11,17 +10,7 @@ import type {
 import { createPet } from '../api/petApi'
 import { getAccessToken, setCurrentPetId } from '../api/httpClient'
 import { uploadImage } from '../api/uploadApi'
-import AIModelGenerationModal from '../components/AIModelGenerationModal'
-import PetModelViewer from '../components/PetModelViewer'
 import { navigateTo } from '../utils/navigation'
-import type { AiReferenceImageView } from '../utils/aiReferenceImages'
-import {
-  deleteAiReferenceImagesByMeta,
-  getAiReferenceUploadErrorMessage,
-  saveAiReferenceFile,
-} from '../utils/aiReferenceImages'
-import { assignRandomPetModel } from '../utils/petModels'
-import { setPetStatus } from '../utils/storage'
 
 type OptionCardProps = {
   arrowOpen?: boolean
@@ -44,14 +33,7 @@ type OptionCardTone = {
 
 type DateField = 'birthday' | 'arrival' | 'memorial'
 
-type CreatePetProfile = Pet & {
-  aiModelGenerated?: boolean
-  aiModelGeneratedAt?: string
-  aiModelSpecies?: PetType
-  aiModelUrl?: string
-  modelReferenceImageUrl?: string
-  modelReferenceImages?: AiReferenceImageMeta[]
-}
+type CreatePetProfile = Pet
 
 const sexOptions: Array<{ label: string; value: PetSex }> = [
   { label: '男孩', value: 'male' },
@@ -65,9 +47,6 @@ const neuteredStatusOptions: Array<{
   { label: '已绝育', value: 'neutered' },
   { label: '未绝育', value: 'not_neutered' },
 ]
-
-const allowedImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const maxModelReferenceImages = 3
 
 type CalendarPopoverProps = {
   anchorRef: RefObject<HTMLDivElement | null>
@@ -587,17 +566,6 @@ const CreatePet = () => {
   const [memorialDate, setMemorialDate] = useState('')
   const [avatarPreview, setAvatarPreview] = useState('')
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
-  const [modelReferenceImages, setModelReferenceImages] = useState<
-    AiReferenceImageView[]
-  >([])
-  const [modelReferenceError, setModelReferenceError] = useState('')
-  const [assignedModelUrl, setAssignedModelUrl] = useState('')
-  const [assignedModelGeneratedAt, setAssignedModelGeneratedAt] = useState('')
-  const [assignedModelSpecies, setAssignedModelSpecies] =
-    useState<PetType | null>(null)
-  const [isGenerationModalOpen, setIsGenerationModalOpen] = useState(false)
-  const [isModelReferencePanelOpen, setIsModelReferencePanelOpen] =
-    useState(false)
   const [isCreatingPet, setIsCreatingPet] = useState(false)
   const [createPetError, setCreatePetError] = useState('')
   const breedDropdownRef = useRef<HTMLDivElement | null>(null)
@@ -605,8 +573,6 @@ const CreatePet = () => {
   const statusDateRef = useRef<HTMLDivElement | null>(null)
   const datePopoverRef = useRef<HTMLDivElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const modelReferencePanelRef = useRef<HTMLDivElement | null>(null)
-  const modelReferenceInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (!getAccessToken()) {
@@ -645,13 +611,6 @@ const CreatePet = () => {
         setActiveCalendar(null)
       }
 
-      if (
-        isModelReferencePanelOpen &&
-        modelReferencePanelRef.current &&
-        !modelReferencePanelRef.current.contains(target)
-      ) {
-        setIsModelReferencePanelOpen(false)
-      }
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -659,7 +618,6 @@ const CreatePet = () => {
         setIsBreedDropdownOpen(false)
         setActiveCalendar(null)
         setIsConfirmModalOpen(false)
-        setIsModelReferencePanelOpen(false)
       }
     }
 
@@ -670,20 +628,9 @@ const CreatePet = () => {
       document.removeEventListener('mousedown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isModelReferencePanelOpen])
+  }, [])
 
   const handleTypeChange = (type: PetType) => {
-    if (type !== petType && (modelReferenceImages.length > 0 || assignedModelUrl)) {
-      void deleteAiReferenceImagesByMeta(modelReferenceImages)
-      setModelReferenceImages([])
-      setModelReferenceError('')
-      setAssignedModelUrl('')
-      setAssignedModelGeneratedAt('')
-      setAssignedModelSpecies(null)
-      setIsGenerationModalOpen(false)
-      setIsModelReferencePanelOpen(false)
-    }
-
     setPetType(type)
     setIsBreedDropdownOpen(false)
     setActiveCalendar(null)
@@ -723,89 +670,8 @@ const CreatePet = () => {
     setAvatarPreview(URL.createObjectURL(file))
   }
 
-  const handleModelReferenceChange = async (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
-
-    if (files.length === 0) {
-      return
-    }
-
-    const invalidFile = files.find((file) => !allowedImageTypes.has(file.type))
-
-    if (invalidFile) {
-      setModelReferenceError('请上传 JPG、PNG 或 WEBP 格式的图片')
-      return
-    }
-
-    const remainingSlots = maxModelReferenceImages - modelReferenceImages.length
-
-    if (remainingSlots <= 0) {
-      setModelReferenceError('最多上传 3 张参考图')
-      return
-    }
-
-    try {
-      const uploadedImages: AiReferenceImageView[] = []
-
-      for (const file of files.slice(0, remainingSlots)) {
-        uploadedImages.push(await saveAiReferenceFile(file))
-      }
-
-      setModelReferenceImages((images) => [...images, ...uploadedImages])
-      setModelReferenceError(
-        files.length > remainingSlots ? '最多上传 3 张参考图' : '',
-      )
-
-      if (!assignedModelUrl || assignedModelSpecies !== petType) {
-        setIsGenerationModalOpen(true)
-      }
-    } catch (error) {
-      setModelReferenceError(getAiReferenceUploadErrorMessage(error))
-    }
-  }
-
-  const removeModelReferenceImage = (image: AiReferenceImageView) => {
-    setModelReferenceImages((images) => {
-      const nextImages = images.filter((item) => item.id !== image.id)
-
-      if (nextImages.length === 0) {
-        setAssignedModelUrl('')
-        setAssignedModelGeneratedAt('')
-        setAssignedModelSpecies(null)
-      }
-
-      return nextImages
-    })
-    setModelReferenceError('')
-    void deleteAiReferenceImagesByMeta([image])
-  }
-
-  const handleGenerationComplete = () => {
-    setAssignedModelUrl((currentModelUrl) =>
-      currentModelUrl && assignedModelSpecies === petType
-        ? currentModelUrl
-        : assignRandomPetModel(petType),
-    )
-    setAssignedModelGeneratedAt((currentGeneratedAt) =>
-      currentGeneratedAt && assignedModelSpecies === petType
-        ? currentGeneratedAt
-        : new Date().toISOString(),
-    )
-    setAssignedModelSpecies(petType)
-    setIsGenerationModalOpen(false)
-    setIsModelReferencePanelOpen(false)
-  }
-
   const buildPet = (): CreatePetProfile => {
     const trimmedName = name.trim()
-    const hasValidGeneratedModel = Boolean(
-      assignedModelUrl &&
-        assignedModelSpecies === petType &&
-        modelReferenceImages.length > 0,
-    )
 
     return {
       id: `pet-${Date.now()}`,
@@ -815,18 +681,6 @@ const CreatePet = () => {
       sex,
       neuteredStatus,
       avatar: avatarPreview,
-      aiModelGenerated: hasValidGeneratedModel,
-      aiModelGeneratedAt:
-        hasValidGeneratedModel
-          ? assignedModelGeneratedAt || new Date().toISOString()
-          : undefined,
-      aiModelSpecies: hasValidGeneratedModel ? assignedModelSpecies ?? undefined : undefined,
-      aiModelUrl: hasValidGeneratedModel ? assignedModelUrl : '',
-      modelReferenceImageUrl: '',
-      modelReferenceImages: modelReferenceImages.map(({ dataUrl, ...metadata }) => {
-        void dataUrl
-        return metadata
-      }),
       status,
       birthday: birthday || getToday(),
       ...(status === 'active'
@@ -899,7 +753,6 @@ const CreatePet = () => {
       })
 
       setCurrentPetId(response.data.pet.id)
-      setPetStatus(status)
       navigateTo('/home')
     } catch {
       setCreatePetError(
@@ -920,11 +773,6 @@ const CreatePet = () => {
   const neuteredStatusLabel =
     neuteredStatusOptions.find((option) => option.value === neuteredStatus)
       ?.label || '未绝育'
-  const modelReferenceCount = modelReferenceImages.length
-  const hasGeneratedModel =
-    assignedModelUrl.trim().length > 0 &&
-    assignedModelSpecies === petType &&
-    modelReferenceCount > 0
   const modalRows = [
     { label: '名字', value: petName },
     { label: '类型', value: petTypeLabel },
@@ -932,10 +780,6 @@ const CreatePet = () => {
     { label: '性别', value: sexLabel },
     { label: '绝育状态', value: neuteredStatusLabel },
     { label: '状态', value: statusLabel, accent: true },
-    {
-      label: 'AI形象参考图',
-      value: modelReferenceCount ? `已上传 ${modelReferenceCount} 张` : '未上传',
-    },
     { label: '生日', value: formatDateForDisplay(birthday) },
     {
       label: status === 'active' ? '到家日期' : '离世日期',
@@ -1279,213 +1123,21 @@ const CreatePet = () => {
 
           <div className="relative mx-auto flex h-[min(52vh,440px)] w-full max-w-[560px] items-center justify-center">
             <div className="group relative h-[min(48vh,420px)] w-[clamp(360px,34vw,560px)] -translate-y-[38px] scale-[0.93]">
-              {!hasGeneratedModel ? (
-                <>
-                  <img
-                    alt=""
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out group-hover:scale-[1.015] ${
-                      status === 'active' ? 'opacity-100' : 'opacity-0'
-                    }`}
-                    src="/images/auth/create-pet-page/dashed-active.png"
-                  />
-                  <img
-                    alt=""
-                    aria-hidden="true"
-                    className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out group-hover:scale-[1.015] ${
-                      status === 'memorial' ? 'opacity-100' : 'opacity-0'
-                    }`}
-                    src="/images/auth/create-pet-page/dashed-memorial.png"
-                  />
-                </>
-              ) : null}
-              {hasGeneratedModel ? (
-                <PetModelViewer
-                  alt={`${petName} 的 AI 3D 宠物形象`}
-                  className="absolute left-1/2 top-[calc(43%+1cm)] z-[6] h-[min(57.33vh,492px)] w-[min(45.864vw,540px)] -translate-x-1/2 -translate-y-1/2 transition duration-300 ease-out"
-                  modelUrl={assignedModelUrl}
-                />
-              ) : modelReferenceCount > 0 ? (
-                <div className="pointer-events-none absolute left-1/2 top-[43%] z-[5] flex -translate-x-1/2 -translate-y-1/2 gap-2 rounded-[26px] bg-white/45 p-2 shadow-[0_18px_42px_rgba(74,48,20,0.16)] backdrop-blur-sm transition duration-300 ease-out group-hover:scale-[1.015]">
-                  {modelReferenceImages.map((image, index) => (
-                    <img
-                      alt={`AI宠物形象参考图 ${index + 1}`}
-                      className={`rounded-[20px] border border-white/80 object-cover shadow-sm ${
-                        modelReferenceCount === 1 ? 'h-40 w-40' : 'h-24 w-24'
-                      }`}
-                      key={image.id}
-                      src={image.dataUrl}
-                    />
-                  ))}
-                </div>
-              ) : null}
-              {!hasGeneratedModel ? (
-                <button
-                  aria-label="上传参考照片用于生成 AI 宠物形象"
-                  className={`absolute inset-0 z-10 flex cursor-pointer justify-center rounded-[34px] text-center outline-none transition duration-300 ease-out focus-visible:ring-4 focus-visible:ring-white/80 ${
-                    modelReferenceCount > 0 ? 'items-end pb-12' : 'items-center'
-                  }`}
-                  onClick={() => {
-                    if (!isModelReferencePanelOpen) {
-                      setIsModelReferencePanelOpen(true)
-                    }
-                  }}
-                  type="button"
-                >
-                  <span
-                    className={`rounded-full border border-white/80 bg-white/76 px-5 py-3 shadow-[0_14px_34px_rgba(87,66,40,0.16)] backdrop-blur transition duration-300 ease-out group-hover:-translate-y-1 group-hover:bg-white/92 ${
-                      status === 'active'
-                        ? 'group-hover:shadow-[0_16px_38px_rgba(234,88,12,0.22)]'
-                        : 'group-hover:shadow-[0_16px_38px_rgba(126,34,206,0.20)]'
-                    }`}
-                  >
-                    <span className={`block text-sm font-black ${theme.accentText}`}>
-                      {modelReferenceCount > 0
-                        ? `已上传 ${modelReferenceCount} 张参考图`
-                        : '点击生成 AI 宠物形象'}
-                    </span>
-                    <span className="mt-1 block text-xs font-bold text-stone-500">
-                      {modelReferenceCount === 0
-                        ? '建议上传 2–3 张清晰照片'
-                        : modelReferenceCount >= maxModelReferenceImages
-                          ? '管理照片'
-                          : '继续添加 / 管理照片'}
-                    </span>
-                  </span>
-                </button>
-              ) : null}
-              <div
-                className={`absolute left-1/2 top-1/2 z-30 w-[min(372px,90%)] -translate-x-1/2 -translate-y-1/2 ${
-                  isModelReferencePanelOpen
-                    ? 'pointer-events-auto'
-                    : 'pointer-events-none'
+              <img
+                alt=""
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out ${
+                  status === 'active' ? 'opacity-100' : 'opacity-0'
                 }`}
-              >
-                <div
-                  ref={modelReferencePanelRef}
-                  className={`origin-bottom rounded-[28px] border border-white/80 bg-white/92 p-5 text-left shadow-[0_24px_64px_rgba(74,48,20,0.22)] backdrop-blur-md transition-all duration-300 ease-out ${
-                    isModelReferencePanelOpen
-                      ? 'translate-y-0 scale-100 opacity-100'
-                      : 'translate-y-3 scale-95 opacity-0'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <p className={`text-lg font-black ${theme.accentText}`}>
-                        AI 模型形象参考图
-                      </p>
-                    </div>
-                    <button
-                      aria-label="关闭上传说明面板"
-                      className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/80 text-base font-black text-stone-500 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-105 hover:shadow-md active:scale-95 ${
-                        status === 'active'
-                          ? 'hover:bg-orange-50 hover:text-orange-600'
-                          : 'hover:bg-purple-50 hover:text-purple-600'
-                      }`}
-                      onClick={() => setIsModelReferencePanelOpen(false)}
-                      type="button"
-                    >
-                      <span aria-hidden="true">×</span>
-                    </button>
-                  </div>
-
-                  <div className="mt-3 space-y-3">
-                    <p className="text-sm font-semibold leading-6 text-stone-600">
-                      上传 2–3 张清晰照片，AI 形象会更接近 TA。
-                    </p>
-
-                    <div>
-                      <p className="text-xs font-black tracking-[0.08em] text-stone-400">
-                        建议包含
-                      </p>
-                      <div className="mt-2 grid gap-2.5 text-sm font-bold leading-5 text-stone-600">
-                        {[
-                          '正脸清晰照',
-                          '侧脸或全身照',
-                          '有代表性的表情或姿势照',
-                        ].map((tip) => (
-                          <span className="flex items-center gap-2" key={tip}>
-                            <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                status === 'active'
-                                  ? 'bg-orange-500'
-                                  : 'bg-purple-500'
-                              }`}
-                            />
-                            <span>{tip}</span>
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-
-                    <p
-                      className={`rounded-2xl px-3 py-2 text-left text-sm font-semibold leading-6 ${
-                        status === 'active'
-                          ? 'bg-orange-50 text-orange-700'
-                          : 'bg-purple-50 text-purple-700'
-                      }`}
-                    >
-                      照片越清晰，生成效果越稳定。
-                    </p>
-                  </div>
-
-                  {modelReferenceCount > 0 ? (
-                    <div className="mt-3 grid grid-cols-3 gap-2">
-                      {modelReferenceImages.map((image, index) => (
-                        <div
-                          className="group/thumb relative overflow-hidden rounded-2xl border border-white/80 bg-white shadow-inner"
-                          key={image.id}
-                        >
-                          <img
-                            alt={`AI形象参考图 ${index + 1}`}
-                            className="h-20 w-full object-cover"
-                            src={image.dataUrl}
-                          />
-                          <button
-                            className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-xs font-black text-white opacity-90 transition hover:bg-black/65"
-                            onClick={() => removeModelReferenceImage(image)}
-                            type="button"
-                          >
-                            ×
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : null}
-
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <p
-                      className={`min-w-0 text-xs font-bold leading-5 ${
-                        modelReferenceError ? 'text-rose-400' : 'text-stone-400'
-                      }`}
-                    >
-                      {modelReferenceError ||
-                        '最多上传 3 张，支持 JPG / PNG / WEBP，单张不超过 20MB'}
-                    </p>
-                    <button
-                      className={`h-10 shrink-0 rounded-full px-5 text-sm font-black text-white shadow-sm transition hover:-translate-y-0.5 ${
-                        modelReferenceCount >= maxModelReferenceImages
-                          ? 'cursor-not-allowed bg-stone-300'
-                          : status === 'active'
-                            ? 'bg-orange-500 hover:bg-orange-400'
-                            : 'bg-purple-500 hover:bg-purple-400'
-                      }`}
-                      disabled={modelReferenceCount >= maxModelReferenceImages}
-                      onClick={() => modelReferenceInputRef.current?.click()}
-                      type="button"
-                    >
-                      选择照片
-                    </button>
-                  </div>
-                </div>
-              </div>
-              <input
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                multiple
-                onChange={handleModelReferenceChange}
-                ref={modelReferenceInputRef}
-                type="file"
+                src="/images/auth/create-pet-page/dashed-active.png"
+              />
+              <img
+                alt=""
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out ${
+                  status === 'memorial' ? 'opacity-100' : 'opacity-0'
+                }`}
+                src="/images/auth/create-pet-page/dashed-memorial.png"
               />
             </div>
           </div>
@@ -1710,11 +1362,6 @@ const CreatePet = () => {
         </div>
       ) : null}
 
-      <AIModelGenerationModal
-        isOpen={isGenerationModalOpen}
-        onComplete={handleGenerationComplete}
-        status={status}
-      />
     </section>
   )
 }

@@ -103,7 +103,7 @@ const growthTones: Record<PetStatus, GrowthTone> = {
 
 const categoriesByStatus: Record<PetStatus, string[]> = {
   active: ['全部', '疫苗', '驱虫', '体检', '绝育', '护理', '其他'],
-  memorial: ['全部', '健康', '就诊', '护理', '体检', '疫苗/绝育', '其他'],
+  memorial: ['全部', '疫苗', '驱虫', '体检', '绝育', '护理', '其他'],
 }
 
 const vaccineOptionsByPetType: Record<PetType, string[]> = {
@@ -443,7 +443,7 @@ const sortRecordsByDate = (records: readonly GrowthRecord[]) =>
   )
 
 const getInitialDraft = (status: PetStatus): GrowthDraft => ({
-  category: status === 'active' ? '疫苗' : '健康',
+  category: '疫苗',
   description: '',
   location: '',
   manufacturer: '',
@@ -496,6 +496,21 @@ const emptyGrowthRecordExamples: GrowthRecordEmptyExample[] = [
   },
 ]
 
+const matchesGrowthCategory = (
+  recordCategory: string,
+  selectedCategory: string,
+) => {
+  if (selectedCategory === '全部') {
+    return true
+  }
+
+  if (recordCategory === '疫苗/绝育') {
+    return selectedCategory === '疫苗' || selectedCategory === '绝育'
+  }
+
+  return recordCategory === selectedCategory
+}
+
 const templateKeyByExampleRecordId: Record<
   string,
   GrowthRecordExampleTemplateKey
@@ -503,6 +518,9 @@ const templateKeyByExampleRecordId: Record<
   'growth-empty-example-vaccine': 'vaccine-default-example',
   'growth-empty-example-deworming': 'deworm-default-example',
 }
+
+const getUiGrowthCategory = (category: string) =>
+  category === '疫苗/绝育' ? '疫苗' : category
 
 const isExampleGrowthRecord = (recordId: string) =>
   emptyGrowthRecordExamples.some((record) => record.id === recordId)
@@ -874,8 +892,10 @@ const GrowthRecords = () => {
     return emptyGrowthRecordExamples.filter(
       (example) =>
         !handledTemplateKeys.has(templateKeyByExampleRecordId[example.id]),
+    ).filter(
+      (example) => matchesGrowthCategory(example.category, selectedCategory),
     )
-  }, [currentSnapshot])
+  }, [currentSnapshot, selectedCategory])
 
   const currentRecords = useMemo(
     () => sortRecordsByDate(records),
@@ -893,12 +913,16 @@ const GrowthRecords = () => {
   )
   const visibleRecords = useMemo(
     () =>
-      selectedCategory === '全部'
-        ? currentRecords
-        : currentRecords.filter((record) => record.category === selectedCategory),
+      currentRecords.filter((record) =>
+        matchesGrowthCategory(record.category, selectedCategory),
+      ),
     [currentRecords, selectedCategory],
   )
-  const displayedRecords = [...visibleExampleRecords, ...visibleRecords]
+  const displayedRecords = [...visibleExampleRecords, ...visibleRecords].sort(
+    (firstRecord, secondRecord) =>
+      new Date(secondRecord.recordDate).getTime() -
+      new Date(firstRecord.recordDate).getTime(),
+  )
   const shouldShowNoRecordsHint =
     !isLoading &&
     !pageError &&
@@ -1082,7 +1106,7 @@ const GrowthRecords = () => {
     convertingExampleRecordIdRef.current = null
     editingRecordStatusRef.current = record.status
     setDraft({
-      category: record.category,
+      category: getUiGrowthCategory(record.category),
       description: isProjectRecord ? '' : record.description,
       location: record.location || '',
       manufacturer: parsedProject.manufacturer,

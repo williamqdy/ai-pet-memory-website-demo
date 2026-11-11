@@ -66,5 +66,4 @@ export class UpdateGrowthRecordDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsEnum(PetStatus)
   status?: PetStatus;
-
 }

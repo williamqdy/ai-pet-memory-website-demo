@@ -5,7 +5,6 @@ import {
   createTimelineEvent,
   deleteTimelineEvent as deleteTimelineEventRequest,
   listTimelineEvents,
-  seedDemoTimelineEvents,
   updateTimelineEvent,
 } from '../api/timelineApi'
 import { frontendStatusToBackendStatus } from '../api/petApi'
@@ -144,8 +143,7 @@ const loadTimelineEvents = (petId: string) => {
   const pending = timelineLoadRequests.get(petId)
   if (pending) return pending
 
-  const request = seedDemoTimelineEvents(petId)
-    .then(() => listTimelineEvents(petId))
+  const request = listTimelineEvents(petId)
     .then((response) =>
       response.data.events.map(backendTimelineEventToFrontend),
     )
@@ -183,6 +181,54 @@ const getTimelineImage = (index: number, status: PetStatus) => {
   return status === 'active'
     ? activeGradients[index % activeGradients.length]
     : memorialGradients[index % memorialGradients.length]
+}
+
+type TimelineExample = {
+  id: string
+  date: string
+  image?: string
+  note: string
+  status: PetStatus
+  title: string
+}
+
+type TimelineCard =
+  | { event: TimelineEvent; isExample: false }
+  | { event: TimelineExample; isExample: true }
+
+const timelineExamples: Record<PetStatus, TimelineExample[]> = {
+  active: [
+    {
+      id: 'timeline-example-active-home',
+      date: '2023-07-01',
+      note: '小小一只来到家里，新的故事从这天开始。',
+      status: 'active',
+      title: '第一次回家',
+    },
+    {
+      id: 'timeline-example-active-sun',
+      date: '2024-04-18',
+      note: '午后的阳光和一场安心的小睡。',
+      status: 'active',
+      title: '阳光下的午睡',
+    },
+  ],
+  memorial: [
+    {
+      id: 'timeline-example-memorial-toy',
+      date: '2024-02-14',
+      note: '那只小鱼玩偶陪了她很久。',
+      status: 'memorial',
+      title: '最爱的玩具',
+    },
+    {
+      id: 'timeline-example-memorial-window',
+      date: '2024-09-09',
+      note: '想起她安静看着窗外的样子。',
+      status: 'memorial',
+      title: '窗边的下午',
+    },
+  ],
 }
 
 const CalendarPopover = ({
@@ -504,6 +550,18 @@ const Timeline = () => {
   const pendingDeleteEvent = pendingDeleteEventId
     ? visibleEvents.find((event) => event.id === pendingDeleteEventId) || null
     : null
+  const shouldShowExamples = !isLoading && !pageError && events.length === 0
+  const timelineCards: TimelineCard[] = (
+    shouldShowExamples
+      ? timelineExamples[status].map(
+          (event): TimelineCard => ({ event, isExample: true }),
+        )
+      : visibleEvents.map(
+          (event): TimelineCard => ({ event, isExample: false }),
+        )
+  ).sort((first, second) =>
+    second.event.date.localeCompare(first.event.date),
+  )
 
   useEffect(() => {
     let isCurrent = true
@@ -516,7 +574,7 @@ const Timeline = () => {
       }
     }
 
-    if (isPetLoading || pet.id === 'pet-naitang') {
+    if (isPetLoading) {
       setIsLoading(true)
       setPageError('')
       return () => {
@@ -728,8 +786,8 @@ const Timeline = () => {
       return
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      setError('图片大小不能超过 5MB')
+    if (file.size > 10 * 1024 * 1024) {
+      setError('图片大小不能超过 10MB')
       return
     }
 
@@ -769,10 +827,6 @@ const Timeline = () => {
       nextFieldErrors.date = '请选择时间'
     }
 
-    if (!draft.image) {
-      nextFieldErrors.image = '请上传照片'
-    }
-
     setFieldErrors(nextFieldErrors)
 
     if (Object.keys(nextFieldErrors).length > 0) {
@@ -807,10 +861,6 @@ const Timeline = () => {
           current?.id === editingEventId ? updatedEvent : current,
         )
       } else {
-        if (!uploadedFileId) {
-          setFieldErrors((current) => ({ ...current, image: '请上传照片' }))
-          return
-        }
         const clientRequestId =
           addRequestIdRef.current || createClientRequestId()
         addRequestIdRef.current = clientRequestId
@@ -820,7 +870,7 @@ const Timeline = () => {
           note: nextNote || undefined,
           status: frontendStatusToBackendStatus(status),
           title: nextTitle,
-          uploadedFileId,
+          ...(uploadedFileId ? { uploadedFileId } : {}),
         })
         const createdEvent = backendTimelineEventToFrontend(response.data.event)
         setEvents((current) => [
@@ -1008,10 +1058,20 @@ const Timeline = () => {
                 : 'rgba(249,115,22,0.34)',
             } as React.CSSProperties}
           >
-            <div className="relative grid grid-cols-[82px_minmax(0,1fr)] gap-x-5 gap-y-3 pb-2">
-            {visibleEvents.map((event, index) => {
+            {shouldShowExamples ? (
+              <div className={`mb-3 rounded-[18px] ${tone.soft} px-4 py-3`}>
+                <p className={`text-xs font-black ${tone.text}`}>
+                  示例时间线 · 仅供参考
+                </p>
+                <p className="mt-1 text-xs font-semibold leading-5 text-stone-500">
+                  这里的内容不会保存到你的时间线，添加第一条记录后会自动隐藏。
+                </p>
+              </div>
+            ) : null}
+            <div className="relative grid grid-cols-[76px_minmax(0,1fr)] gap-x-4 gap-y-2 pb-2">
+            {timelineCards.map(({ event, isExample }, index) => {
               const isFirstNode = index === 0
-              const isLastNode = index === visibleEvents.length - 1
+              const isLastNode = index === timelineCards.length - 1
 
               return (
               <div className="contents" key={event.id}>
@@ -1045,31 +1105,35 @@ const Timeline = () => {
                   </span>
                 </div>
               <article
-                className={`group grid cursor-pointer grid-cols-[88px_minmax(0,1fr)_88px] items-center gap-4 rounded-[24px] border border-white/72 bg-white/82 p-3.5 text-left ${tone.glow} backdrop-blur transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white/92 active:scale-[0.99]`}
+                className={`group grid ${isExample ? 'cursor-default' : 'cursor-pointer'} grid-cols-[76px_minmax(0,1fr)_88px] items-center gap-3 rounded-[22px] border border-white/72 bg-white/82 p-3 text-left ${tone.glow} backdrop-blur transition duration-200 ease-out ${isExample ? '' : 'hover:-translate-y-0.5 hover:bg-white/92 active:scale-[0.99]'}`}
                 data-timeline-event-card
                 key={event.id}
-                onClick={() => {
-                  if (
-                    pendingDeleteEventId ||
-                    suppressNextTimelineCardClickRef.current
-                  ) {
-                    suppressNextTimelineCardClickRef.current = false
-                    closeDeleteConfirm()
-                    return
-                  }
+                onClick={
+                  isExample
+                    ? undefined
+                    : () => {
+                        if (
+                          pendingDeleteEventId ||
+                          suppressNextTimelineCardClickRef.current
+                        ) {
+                          suppressNextTimelineCardClickRef.current = false
+                          closeDeleteConfirm()
+                          return
+                        }
 
-                  setSelectedTimelineEvent(event)
-                }}
+                        setSelectedTimelineEvent(event)
+                      }
+                }
               >
                 {event.image ? (
                   <img
                     alt={event.title}
-                    className="h-[74px] w-[88px] rounded-[18px] object-cover shadow-inner"
+                    className="h-[62px] w-[76px] rounded-[16px] object-cover shadow-inner"
                     src={event.image}
                   />
                 ) : (
                   <div
-                    className={`flex h-[74px] w-[88px] items-center justify-center rounded-[18px] bg-gradient-to-br ${getTimelineImage(
+                    className={`flex h-[62px] w-[76px] items-center justify-center rounded-[16px] bg-gradient-to-br ${getTimelineImage(
                       index,
                       status,
                     )} text-2xl shadow-inner`}
@@ -1081,14 +1145,15 @@ const Timeline = () => {
                   <p className={`text-xs font-black ${tone.accent}`}>
                     {formatTimelineDate(event.date)}
                   </p>
-                  <h3 className="mt-1 truncate text-[17px] font-black text-stone-900">
+                  <h3 className="mt-0.5 truncate text-[16px] font-black text-stone-900">
                     {event.title}
                   </h3>
-                  <p className="mt-1 line-clamp-2 text-[13px] font-semibold leading-5 text-stone-500">
+                  <p className="mt-0.5 line-clamp-2 text-[12px] font-semibold leading-4 text-stone-500">
                     {event.note}
                   </p>
                 </div>
-                <div className="flex h-10 items-center justify-end gap-2">
+                {isExample ? null : (
+                  <div className="flex h-10 items-center justify-end gap-2">
                   <button
                     aria-label={`编辑 ${event.title}`}
                     className={`grid h-10 w-10 cursor-pointer place-items-center rounded-2xl ${tone.soft} ${tone.accent} transition duration-200 ease-out hover:-translate-y-0.5 hover:bg-white hover:shadow-md active:scale-[0.95]`}
@@ -1143,7 +1208,8 @@ const Timeline = () => {
                       <span className="absolute -top-2 left-1/2 h-1 w-2 -translate-x-1/2 rounded-full bg-current" />
                     </span>
                   </button>
-                </div>
+                  </div>
+                )}
               </article>
               </div>
               )
@@ -1386,7 +1452,7 @@ const Timeline = () => {
                   </label>
 
                   <div>
-                    <p className="text-xs font-black text-stone-500">照片 *</p>
+                    <p className="text-xs font-black text-stone-500">照片（可选）</p>
                     <button
                       className={`mt-2 flex min-h-[138px] w-full cursor-pointer flex-col items-center justify-center rounded-[22px] border-2 border-dashed bg-white/62 px-4 text-center transition duration-200 ease-out hover:-translate-y-0.5 active:scale-[0.98] ${
                         fieldErrors.image ? 'border-rose-300' : tone.accentBorder
@@ -1413,7 +1479,7 @@ const Timeline = () => {
                             点击或拖拽上传照片
                           </span>
                           <span className="mt-1 text-xs font-semibold text-stone-400">
-                            支持 JPG、PNG，最多 5MB
+                            支持 JPG、PNG，最多 10MB
                           </span>
                         </>
                       )}

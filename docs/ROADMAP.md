@@ -34,7 +34,7 @@ Pet Memory 是一个面向宠物主人、同时服务于“陪伴中”和“纪
 | 7 | Timeline Backend Integration | 主体开发完成 |
 | 8 | Album Backend Integration | 已完成并验收 |
 | 9 | Growth Records Backend Integration | 主体完成，收尾优化中 |
-| 10 | Remove Mock / Local Business State | 下一阶段 |
+| 10 | Remove Mock / Local Business State | 已完成人工验收 |
 | 11 | Full-site Data Flow & Functional Closure | 待开发 |
 | 12 | Final Frontend Product Adjustment | 待开发 |
 | 13 | Backendize Phase 12 Changes | 待开发 |
@@ -71,14 +71,14 @@ DELETE /api/growth-records/:id
 
 ## Phase 10 — Remove Mock / Local Business State
 
-这是下一阶段。全项目检查并清除作为真实业务 source of truth 的：
+Phase 10 实现、自动化验证与人工验收均已完成。全项目已检查并清除作为真实业务 source of truth 的：
 
 ```text
 mockData、demoSeedData、localStorage、sessionStorage、fakePet、mockPet、
 mockPhotos、mockTimeline、mockGrowth、demoRecords
 ```
 
-可保留相册示例照片、成长记录引导示例、空态及视觉 placeholder，但必须明确“示例 UI 不等于业务数据”，不得自动写入数据库。
+可保留相册示例照片、成长记录引导示例、空态及视觉 placeholder，但必须明确“示例 UI 不等于业务数据”，不得自动写入数据库。当前保留的 `sessionStorage` 仅用于相册轮播位置和示例 UI 隐藏状态等非业务界面状态；`timelineSeededAt` 仅作为既有 Prisma schema / migration 的历史兼容字段，当前不再触发 seed 写入。
 
 ## Phase 11 — Full-site Data Flow & Functional Closure
 

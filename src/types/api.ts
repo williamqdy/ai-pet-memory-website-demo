@@ -64,7 +64,7 @@ export type BackendTimelineEvent = {
   date: string
   note?: string | null
   status: BackendPetStatus
-  imageUrl: string
+  imageUrl?: string | null
   uploadedFileId?: string | null
   clientRequestId?: string | null
   createdAt: string
@@ -76,7 +76,7 @@ export type CreateTimelineEventInput = {
   date: string
   note?: string
   status: BackendPetStatus
-  uploadedFileId: string
+  uploadedFileId?: string
   clientRequestId: string
 }
 

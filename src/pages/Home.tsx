@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ChangeEvent, ReactNode, Ref, RefObject } from 'react'
+import type { ReactNode, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import {
   backendAlbumPhotoToFrontend,
@@ -11,31 +11,16 @@ import {
   clearAccessToken,
   clearCurrentPetId,
 } from '../api/httpClient'
-import AIModelGenerationModal from '../components/AIModelGenerationModal'
 import { useMainPetLayout } from '../components/MainLayout'
-import PetModelViewer from '../components/PetModelViewer'
 import {
   albumExamplePhotos,
   type AlbumExamplePhoto,
 } from '../data/albumExamples'
-import type { AiReferenceImageMeta, Pet, PetType } from '../types'
-import type { AiReferenceImageView } from '../utils/aiReferenceImages'
-import {
-  deleteAiReferenceImagesByMeta,
-  getAiReferenceImageMetas,
-  getAiReferenceUploadErrorMessage,
-  migrateLegacyAiReferenceImages,
-  saveAiReferenceFile,
-} from '../utils/aiReferenceImages'
+import type { Pet, PetType } from '../types'
 import { navigateTo } from '../utils/navigation'
-import { assignRandomPetModel, isValidPetModelUrl } from '../utils/petModels'
 
 const activeMoodOptions = ['开心', '安静', '兴奋', '撒娇', '疲惫', '有点emo']
 const memorialMoodOptions = ['安详', '想念', '温柔', '平静', '守护', '怀念']
-const activeMoodStorageKey = 'petMemory:homeMood:active'
-const memorialMoodStorageKey = 'petMemory:homeMood:memorial'
-const dietStorageKey = 'petMemory:homeDiet'
-const activityStorageKey = 'petMemory:homeActivity'
 const catDietTags = ['猫粮', '主粮罐', '零食罐', '冻干', '猫草', '小鱼干', '鸡胸肉']
 const dogDietTags = [
   '狗粮',
@@ -48,8 +33,6 @@ const dogDietTags = [
   '羊奶粉',
   '磨牙零食',
 ]
-const aiReferenceImageTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const maxAiReferenceImages = 3
 
 type HomePopover = 'mood' | 'diet' | 'activity' | null
 
@@ -117,9 +100,6 @@ const getDefaultDietRecord = (species: DietSpecies): DietRecord => ({
   tags: [species === 'dog' ? '狗粮' : '猫粮'],
 })
 
-const getDietStorageKey = (species: DietSpecies) =>
-  `${dietStorageKey}:${species}`
-
 const speciesMismatchedDietTags: Record<DietSpecies, Set<string>> = {
   cat: new Set(['狗粮', '磨牙零食']),
   dog: new Set(['猫粮', '主粮罐', '零食罐', '猫草', '小鱼干']),
@@ -162,88 +142,6 @@ const sanitizeDietRecord = (
 const defaultActivityRecord: ActivityRecord = {
   activityText: '散步',
   duration: '30',
-}
-
-const readSavedMood = (
-  key: string,
-  fallback: string,
-  options: string[],
-) => {
-  if (typeof window === 'undefined') {
-    return fallback
-  }
-
-  const savedMood = window.localStorage.getItem(key)
-  return savedMood && options.includes(savedMood) ? savedMood : fallback
-}
-
-const saveMood = (key: string, mood: string) => {
-  window.localStorage.setItem(key, mood)
-}
-
-const readSavedDiet = (species: DietSpecies) => {
-  const defaultRecord = getDefaultDietRecord(species)
-
-  if (typeof window === 'undefined') {
-    return defaultRecord
-  }
-
-  try {
-    const dietKeys = [getDietStorageKey(species), dietStorageKey]
-
-    for (const key of dietKeys) {
-      const savedDiet = window.localStorage.getItem(key)
-
-      if (!savedDiet) {
-        continue
-      }
-
-      const parsed = JSON.parse(savedDiet) as Partial<DietRecord>
-      return sanitizeDietRecord(parsed, species)
-    }
-
-    return defaultRecord
-  } catch {
-    return defaultRecord
-  }
-}
-
-const readSavedActivity = () => {
-  if (typeof window === 'undefined') {
-    return defaultActivityRecord
-  }
-
-  try {
-    const savedActivity = window.localStorage.getItem(activityStorageKey)
-    if (!savedActivity) {
-      return defaultActivityRecord
-    }
-
-    const parsed = JSON.parse(savedActivity) as Partial<ActivityRecord>
-    return {
-      activityText:
-        typeof parsed.activityText === 'string'
-          ? parsed.activityText
-          : defaultActivityRecord.activityText,
-      duration:
-        typeof parsed.duration === 'string'
-          ? parsed.duration
-          : defaultActivityRecord.duration,
-    }
-  } catch {
-    return defaultActivityRecord
-  }
-}
-
-const saveDietRecord = (record: DietRecord, species: DietSpecies) => {
-  window.localStorage.setItem(
-    getDietStorageKey(species),
-    JSON.stringify(record),
-  )
-}
-
-const saveActivityRecord = (record: ActivityRecord) => {
-  window.localStorage.setItem(activityStorageKey, JSON.stringify(record))
 }
 
 const getDietItems = (record: DietRecord) => {
@@ -301,36 +199,6 @@ const getPetBirthday = (pet: Pet) =>
     birthDate?: string
   }).birthDate ||
   ''
-
-type PetWithModelReferenceFields = Pet & {
-  aiModelGenerated?: boolean
-  aiModelGeneratedAt?: string
-  aiModelSpecies?: PetType
-  aiModelUrl?: string
-  modelReferenceImageUrl?: string
-  modelReferenceImages?: Array<AiReferenceImageMeta | string>
-}
-
-const getSavedPetModelUrl = (pet: Pet) => {
-  const modelUrl = (pet as PetWithModelReferenceFields).aiModelUrl?.trim()
-
-  if (modelUrl && isValidPetModelUrl(modelUrl)) {
-    return modelUrl
-  }
-
-  return ''
-}
-
-const getAiModelSpecies = (pet: Pet) => {
-  const species = (pet as PetWithModelReferenceFields).aiModelSpecies
-
-  return species === 'cat' || species === 'dog' ? species : undefined
-}
-
-const isAiModelGenerated = (pet: Pet) =>
-  (pet as PetWithModelReferenceFields).aiModelGenerated === true &&
-  getAiModelSpecies(pet) === pet.type &&
-  getSavedPetModelUrl(pet).length > 0
 
 const parseDateParts = (date: string) => {
   const normalizedDate = date.replaceAll('.', '-').replaceAll('/', '-')
@@ -906,24 +774,19 @@ const Home = () => {
     status,
     theme,
   } = useMainPetLayout()
-  const [homePet, setHomePet] = useState(layoutPet)
-  const pet = homePet
+  const pet = layoutPet
   const isMemorial = status === 'memorial'
   const currentSpecies = getPetDietSpecies(pet)
-  const [activeMood, setActiveMood] = useState(() =>
-    readSavedMood(activeMoodStorageKey, '开心', activeMoodOptions),
-  )
-  const [memorialMood, setMemorialMood] = useState(() =>
-    readSavedMood(memorialMoodStorageKey, '安详', memorialMoodOptions),
-  )
+  const [activeMood, setActiveMood] = useState('开心')
+  const [memorialMood, setMemorialMood] = useState('安详')
   const [dietRecord, setDietRecord] = useState(() =>
-    readSavedDiet(currentSpecies),
+    getDefaultDietRecord(currentSpecies),
   )
-  const [activityRecord, setActivityRecord] = useState(readSavedActivity)
+  const [activityRecord, setActivityRecord] = useState(defaultActivityRecord)
   const [dietDraft, setDietDraft] = useState(() =>
-    readSavedDiet(currentSpecies),
+    getDefaultDietRecord(currentSpecies),
   )
-  const [activityDraft, setActivityDraft] = useState(readSavedActivity)
+  const [activityDraft, setActivityDraft] = useState(defaultActivityRecord)
   const [albumMemorySnapshot, setAlbumMemorySnapshot] =
     useState<HomeAlbumMemorySnapshot | null>(null)
   const [isAlbumMemoryLoading, setIsAlbumMemoryLoading] = useState(true)
@@ -931,26 +794,10 @@ const Home = () => {
   const [selectedMemory, setSelectedMemory] =
     useState<HomeMemoryDetail | null>(null)
   const [openPopover, setOpenPopover] = useState<HomePopover>(null)
-  const [isAiReferencePanelOpen, setIsAiReferencePanelOpen] = useState(false)
-  const [isGenerationModalOpen, setIsGenerationModalOpen] = useState(false)
-  const [aiReferenceImages, setAiReferenceImages] = useState<
-    AiReferenceImageView[]
-  >([])
-  const [isAiReferenceHydrated, setIsAiReferenceHydrated] = useState(false)
-  const [aiReferenceError, setAiReferenceError] = useState('')
   const moodCardRef = useRef<HTMLElement | null>(null)
   const dietCardRef = useRef<HTMLElement | null>(null)
   const activityCardRef = useRef<HTMLElement | null>(null)
   const homePopoverRef = useRef<HTMLDivElement | null>(null)
-  const aiReferencePanelRef = useRef<HTMLDivElement | null>(null)
-  const aiReferenceInputRef = useRef<HTMLInputElement | null>(null)
-  const savedPetModelUrl = getSavedPetModelUrl(pet)
-  const hasPendingAiReferenceMetadata =
-    !isAiReferenceHydrated && getAiReferenceImageMetas(pet).length > 0
-  const hasUsableAiReference =
-    aiReferenceImages.length > 0 || hasPendingAiReferenceMetadata
-  const shouldShowPetDisplay =
-    isAiModelGenerated(pet) && savedPetModelUrl.length > 0 && hasUsableAiReference
   const centerGrassBaseClass =
     'pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 object-contain transition-opacity duration-500 ease-out will-change-[opacity] [backface-visibility:hidden]'
   const activeCenterGrassClass = 'top-[calc(50%_+_14px)] w-[136%] max-w-[448px]'
@@ -972,76 +819,12 @@ const Home = () => {
     currentAlbumMemorySnapshot?.memorialMemory ?? null
 
   useEffect(() => {
-    const nextDietRecord = readSavedDiet(currentSpecies)
+    const nextDietRecord = getDefaultDietRecord(currentSpecies)
     setDietRecord(nextDietRecord)
     setDietDraft(nextDietRecord)
   }, [currentSpecies])
 
   useEffect(() => {
-    let isCancelled = false
-    const latestPet = layoutPet
-
-    setHomePet(latestPet)
-    setAiReferenceImages([])
-    setIsAiReferenceHydrated(false)
-
-    const hydrateAiReferenceImages = async () => {
-      const migrationResult = await migrateLegacyAiReferenceImages(latestPet)
-      const modelSpecies = getAiModelSpecies(migrationResult.pet)
-      const hasSpeciesMismatch =
-        Boolean(modelSpecies) && modelSpecies !== migrationResult.pet.type
-      const hasStaleMetadata =
-        getAiReferenceImageMetas(migrationResult.pet).length > 0 &&
-        migrationResult.resolvedImages.length === 0
-      const shouldDiscardResolvedImages = hasStaleMetadata || hasSpeciesMismatch
-      const hydratedPet = shouldDiscardResolvedImages
-        ? {
-            ...migrationResult.pet,
-            aiModelGenerated: false,
-            aiModelGeneratedAt: undefined,
-            aiModelSpecies: undefined,
-            aiModelUrl: '',
-            modelReferenceImageUrl: '',
-            modelReferenceImages: [],
-          }
-        : migrationResult.resolvedImages.length > 0 &&
-            !isAiModelGenerated(migrationResult.pet)
-          ? {
-              ...migrationResult.pet,
-              aiModelGenerated: true,
-              aiModelGeneratedAt:
-                (migrationResult.pet as PetWithModelReferenceFields)
-                  .aiModelGeneratedAt || new Date().toISOString(),
-              aiModelSpecies: migrationResult.pet.type,
-              aiModelUrl:
-                getSavedPetModelUrl(migrationResult.pet) ||
-                assignRandomPetModel(migrationResult.pet.type),
-            }
-          : migrationResult.pet
-
-      if (isCancelled) {
-        return
-      }
-
-      setHomePet(hydratedPet)
-      setAiReferenceImages(
-        shouldDiscardResolvedImages ? [] : migrationResult.resolvedImages,
-      )
-      setIsAiReferenceHydrated(true)
-
-    }
-
-    void hydrateAiReferenceImages()
-
-    return () => {
-      isCancelled = true
-    }
-  }, [layoutPet])
-
-  useEffect(() => {
-    setIsAiReferencePanelOpen(false)
-    setIsGenerationModalOpen(false)
-    setAiReferenceError('')
     setSelectedMemory(null)
   }, [status])
 
@@ -1058,19 +841,11 @@ const Home = () => {
         setOpenPopover(null)
       }
 
-      if (
-        isAiReferencePanelOpen &&
-        !aiReferencePanelRef.current?.contains(target)
-      ) {
-        setIsAiReferencePanelOpen(false)
-      }
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpenPopover(null)
-        setIsAiReferencePanelOpen(false)
-        setIsGenerationModalOpen(false)
         setSelectedMemory(null)
       }
     }
@@ -1082,7 +857,7 @@ const Home = () => {
       document.removeEventListener('mousedown', handlePointerDown)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [isAiReferencePanelOpen])
+  }, [])
 
   useEffect(() => {
     let isCancelled = false
@@ -1162,10 +937,8 @@ const Home = () => {
   const handleMoodSelect = (mood: string) => {
     if (isMemorial) {
       setMemorialMood(mood)
-      saveMood(memorialMoodStorageKey, mood)
     } else {
       setActiveMood(mood)
-      saveMood(activeMoodStorageKey, mood)
     }
 
     setOpenPopover(null)
@@ -1202,7 +975,6 @@ const Home = () => {
     }
 
     setDietRecord(nextRecord)
-    saveDietRecord(nextRecord, currentSpecies)
     setOpenPopover(null)
   }
 
@@ -1217,115 +989,7 @@ const Home = () => {
     }
 
     setActivityRecord(nextRecord)
-    saveActivityRecord(nextRecord)
     setOpenPopover(null)
-  }
-
-  const persistAiReferenceImages = (images: AiReferenceImageView[]) => {
-    const nextPet: PetWithModelReferenceFields = {
-      ...pet,
-      ...(images.length === 0
-        ? {
-            aiModelGenerated: false,
-            aiModelGeneratedAt: undefined,
-            aiModelSpecies: undefined,
-            aiModelUrl: '',
-          }
-        : {}),
-      modelReferenceImageUrl: '',
-      modelReferenceImages: images.map(({ dataUrl, ...metadata }) => {
-        void dataUrl
-        return metadata
-      }),
-    }
-
-    setHomePet(nextPet)
-    setAiReferenceImages(images)
-  }
-
-  const handleGenerationComplete = () => {
-    const nextModelUrl = savedPetModelUrl || assignRandomPetModel(pet.type)
-    const generatedAt = new Date().toISOString()
-    const nextPet: PetWithModelReferenceFields = {
-      ...pet,
-      aiModelGenerated: true,
-      aiModelGeneratedAt: generatedAt,
-      aiModelSpecies: pet.type,
-      aiModelUrl: nextModelUrl,
-    }
-
-    setHomePet(nextPet)
-    setIsGenerationModalOpen(false)
-    setIsAiReferencePanelOpen(false)
-  }
-
-  const handleAiPetPlaceholderClick = () => {
-    setOpenPopover(null)
-    setAiReferenceError('')
-    setIsAiReferencePanelOpen(true)
-  }
-
-  const handleAiReferenceChange = async (
-    event: ChangeEvent<HTMLInputElement>,
-  ) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
-
-    if (files.length === 0) {
-      return
-    }
-
-    const invalidFile = files.find((file) => !aiReferenceImageTypes.has(file.type))
-
-    if (invalidFile) {
-      setAiReferenceError('请上传 JPG、PNG 或 WEBP 格式的图片')
-      return
-    }
-
-    const remainingSlots = maxAiReferenceImages - aiReferenceImages.length
-
-    if (remainingSlots <= 0) {
-      setAiReferenceError('最多上传 3 张参考图')
-      return
-    }
-
-    const selectedFiles = files.slice(0, remainingSlots)
-
-    try {
-      const uploadedImages: AiReferenceImageView[] = []
-
-      for (const file of selectedFiles) {
-        uploadedImages.push(await saveAiReferenceFile(file))
-      }
-
-      const nextImages = [...aiReferenceImages, ...uploadedImages].slice(
-        0,
-        maxAiReferenceImages,
-      )
-
-      persistAiReferenceImages(nextImages)
-      setAiReferenceError(
-        files.length > remainingSlots ? '最多上传 3 张参考图' : '',
-      )
-
-      if (!savedPetModelUrl) {
-        setIsGenerationModalOpen(true)
-      }
-    } catch (error) {
-      setAiReferenceError(getAiReferenceUploadErrorMessage(error))
-    }
-  }
-
-  const removeAiReferenceImage = (image: AiReferenceImageView) => {
-    try {
-      persistAiReferenceImages(
-        aiReferenceImages.filter((item) => item.id !== image.id),
-      )
-      setAiReferenceError('')
-      void deleteAiReferenceImagesByMeta([image])
-    } catch (error) {
-      setAiReferenceError(getAiReferenceUploadErrorMessage(error))
-    }
   }
 
   if (isPetLoading || petError) {
@@ -1367,22 +1031,6 @@ const Home = () => {
             to {
               opacity: 1;
               transform: translateX(0) translateY(-50%) scaleX(1) scaleY(1);
-            }
-          }
-
-          @keyframes homeAiReferenceOverlayIn {
-            from { opacity: 0; }
-            to { opacity: 1; }
-          }
-
-          @keyframes homeAiReferencePanelIn {
-            from {
-              opacity: 0;
-              transform: translate(-50%, -46%) scale(0.95);
-            }
-            to {
-              opacity: 1;
-              transform: translate(-50%, -50%) scale(1);
             }
           }
 
@@ -1571,57 +1219,24 @@ const Home = () => {
             decoding="async"
             src="/images/auth/home-page/memorial_central_grass.webp"
           />
-          {shouldShowPetDisplay ? (
-            <div className="relative z-30 flex h-[min(30vh,270px)] w-[min(27vw,330px)] items-center justify-center">
-              <span
-                className={`absolute bottom-3 h-14 w-48 rounded-[50%] ${
-                  isMemorial ? 'bg-purple-200/45' : 'bg-orange-200/45'
-                } blur-sm`}
-              />
-              <PetModelViewer
-                alt={`${pet.name || '奶糖'} 的 AI 3D 宠物形象`}
-                className="relative z-30 h-[min(41.6vh,380px)] w-[min(37.7vw,455px)] translate-y-[0.5cm]"
-                modelUrl={savedPetModelUrl}
-              />
-            </div>
-          ) : (
-            <div className="group relative z-30 flex h-[min(30vh,270px)] w-[min(27vw,330px)] items-center justify-center">
-              <img
-                alt=""
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out group-hover:scale-[1.015] ${
-                  isMemorial ? 'opacity-0' : 'opacity-100'
-                }`}
-                src="/images/auth/create-pet-page/dashed-active.png"
-              />
-              <img
-                alt=""
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out group-hover:scale-[1.015] ${
-                  isMemorial ? 'opacity-100' : 'opacity-0'
-                }`}
-                src="/images/auth/create-pet-page/dashed-memorial.png"
-              />
-              <button
-                aria-label="点击生成 AI 宠物形象"
-                className="absolute inset-0 z-10 flex cursor-pointer items-center justify-center rounded-[34px] text-center outline-none transition duration-300 ease-out focus-visible:ring-4 focus-visible:ring-white/80"
-                onClick={handleAiPetPlaceholderClick}
-                type="button"
-              >
-                <span
-                  className={`rounded-full border border-white/80 bg-white/76 px-5 py-3 shadow-[0_14px_34px_rgba(87,66,40,0.16)] backdrop-blur transition duration-300 ease-out group-hover:-translate-y-1 group-hover:bg-white/92 ${
-                    isMemorial
-                      ? 'group-hover:shadow-[0_16px_38px_rgba(126,34,206,0.20)]'
-                      : 'group-hover:shadow-[0_16px_38px_rgba(234,88,12,0.22)]'
-                  }`}
-                >
-                  <span className={`block text-sm font-black ${theme.primary}`}>
-                    点击生成 AI 宠物形象
-                  </span>
-                </span>
-              </button>
-            </div>
-          )}
+          <div className="group relative z-30 flex h-[min(30vh,270px)] w-[min(27vw,330px)] items-center justify-center">
+            <img
+              alt=""
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out ${
+                isMemorial ? 'opacity-0' : 'opacity-100'
+              }`}
+              src="/images/auth/create-pet-page/dashed-active.png"
+            />
+            <img
+              alt=""
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-0 h-full w-full select-none object-contain transition duration-300 ease-out ${
+                isMemorial ? 'opacity-100' : 'opacity-0'
+              }`}
+              src="/images/auth/create-pet-page/dashed-memorial.png"
+            />
+          </div>
 
           <div className="relative z-40 mt-4 flex translate-y-12 items-center gap-2.5 rounded-full bg-white/86 px-[18px] py-2.5 shadow-[0_12px_28px_rgba(116,72,28,0.12)]">
             <span className="text-[13px] font-black leading-none text-stone-500">
@@ -1747,14 +1362,6 @@ const Home = () => {
           )}
         </div>
       </div>
-      <input
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        multiple
-        onChange={handleAiReferenceChange}
-        ref={aiReferenceInputRef}
-        type="file"
-      />
       {selectedMemory
         ? createPortal(
             <div
@@ -1848,141 +1455,6 @@ const Home = () => {
             document.body,
           )
         : null}
-      {isAiReferencePanelOpen
-        ? createPortal(
-            <div
-              className="fixed inset-0 z-[80]"
-              onClick={() => setIsAiReferencePanelOpen(false)}
-            >
-              <div
-                className="absolute inset-0 bg-black/24"
-                style={{ animation: 'homeAiReferenceOverlayIn 200ms ease-out both' }}
-              />
-              <section
-                className="fixed left-1/2 top-1/2 z-[81] w-[min(372px,calc(100vw-44px))] rounded-[28px] border border-white/80 bg-white/94 p-5 text-left shadow-[0_24px_64px_rgba(74,48,20,0.22)] backdrop-blur-md"
-                onClick={(event) => event.stopPropagation()}
-                ref={aiReferencePanelRef}
-                style={{
-                  animation:
-                    'homeAiReferencePanelIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
-                }}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className={`text-lg font-black ${theme.primary}`}>
-                      AI 模型形象参考图
-                    </p>
-                  </div>
-                  <button
-                    aria-label="关闭上传说明面板"
-                    className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/80 text-base font-black text-stone-500 shadow-sm transition duration-200 ease-out hover:-translate-y-0.5 hover:scale-105 hover:shadow-md active:scale-95 ${
-                      isMemorial
-                        ? 'hover:bg-purple-50 hover:text-purple-600'
-                        : 'hover:bg-orange-50 hover:text-orange-600'
-                    }`}
-                    onClick={() => setIsAiReferencePanelOpen(false)}
-                    type="button"
-                  >
-                    <span aria-hidden="true">×</span>
-                  </button>
-                </div>
-
-                <div className="mt-3 space-y-3">
-                  <p className="text-sm font-semibold leading-6 text-stone-600">
-                    上传 2–3 张清晰照片，AI 形象会更接近 TA。
-                  </p>
-
-                  <div>
-                    <p className="text-xs font-black tracking-[0.08em] text-stone-400">
-                      建议包含
-                    </p>
-                    <div className="mt-2 grid gap-2.5 text-sm font-bold leading-5 text-stone-600">
-                      {['正脸清晰照', '侧脸或全身照', '有代表性的表情或姿势照'].map(
-                        (tip) => (
-                          <span className="flex items-center gap-2" key={tip}>
-                            <span
-                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                                isMemorial ? 'bg-purple-500' : 'bg-orange-500'
-                              }`}
-                            />
-                            <span>{tip}</span>
-                          </span>
-                        ),
-                      )}
-                    </div>
-                  </div>
-
-                  <p
-                    className={`rounded-2xl px-3 py-2 text-left text-sm font-semibold leading-6 ${
-                      isMemorial
-                        ? 'bg-purple-50 text-purple-700'
-                        : 'bg-orange-50 text-orange-700'
-                    }`}
-                  >
-                    照片越清晰，生成效果越稳定。
-                  </p>
-                </div>
-
-                {aiReferenceImages.length > 0 ? (
-                  <div className="mt-3 grid grid-cols-3 gap-2">
-                    {aiReferenceImages.map((image, index) => (
-                      <div
-                        className="group/thumb relative overflow-hidden rounded-2xl border border-white/80 bg-white shadow-inner"
-                        key={image.id}
-                      >
-                        <img
-                          alt={`AI形象参考图 ${index + 1}`}
-                          className="h-20 w-full object-cover"
-                          src={image.dataUrl}
-                        />
-                        <button
-                          aria-label={`删除第 ${index + 1} 张 AI 参考图`}
-                          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/50 text-xs font-black text-white opacity-90 transition hover:bg-black/65"
-                          onClick={() => removeAiReferenceImage(image)}
-                          type="button"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <p
-                    aria-live="polite"
-                    className={`min-w-0 text-xs font-bold leading-5 ${
-                      aiReferenceError ? 'text-rose-400' : 'text-stone-400'
-                    }`}
-                  >
-                    {aiReferenceError ||
-                      '最多上传 3 张，支持 JPG / PNG / WEBP，单张不超过 20MB'}
-                  </p>
-                  <button
-                    className={`h-10 shrink-0 rounded-full px-5 text-sm font-black text-white shadow-sm transition hover:-translate-y-0.5 active:scale-[0.97] ${
-                      aiReferenceImages.length >= maxAiReferenceImages
-                        ? 'cursor-not-allowed bg-stone-300'
-                        : isMemorial
-                          ? 'bg-purple-500 hover:bg-purple-400'
-                          : 'bg-orange-500 hover:bg-orange-400'
-                    }`}
-                    disabled={aiReferenceImages.length >= maxAiReferenceImages}
-                    onClick={() => aiReferenceInputRef.current?.click()}
-                    type="button"
-                  >
-                    选择照片
-                  </button>
-                </div>
-              </section>
-            </div>,
-            document.body,
-          )
-        : null}
-      <AIModelGenerationModal
-        isOpen={isGenerationModalOpen}
-        onComplete={handleGenerationComplete}
-        status={status}
-      />
     </div>
   )
 }

@@ -25,9 +25,18 @@ export const GROWTH_RECORD_TEMPLATE_KEYS = [
   'deworm-default-example',
 ] as const;
 
+const unifiedRecordTypes = [
+  '疫苗',
+  '驱虫',
+  '体检',
+  '绝育',
+  '护理',
+  '其他',
+] as const;
+
 const recordTypesByStatus: Record<PetStatus, readonly string[]> = {
-  living: ['疫苗', '驱虫', '体检', '绝育', '护理', '其他'],
-  memorial: ['健康', '就诊', '护理', '体检', '疫苗/绝育', '其他'],
+  living: unifiedRecordTypes,
+  memorial: [...unifiedRecordTypes, '健康', '就诊', '疫苗/绝育'],
 };
 
 const growthRecordSelect = {

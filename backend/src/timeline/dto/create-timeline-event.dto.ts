@@ -35,9 +35,10 @@ export class CreateTimelineEventDto {
   status!: PetStatus;
 
   @Transform(trim)
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  uploadedFileId!: string;
+  uploadedFileId?: string;
 
   @IsUUID('4')
   clientRequestId!: string;

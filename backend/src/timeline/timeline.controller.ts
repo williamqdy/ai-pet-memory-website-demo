@@ -36,12 +36,6 @@ export class TimelineController {
     return { data: { event }, message: 'Timeline event created successfully' };
   }
 
-  @Post('seed-demo')
-  async seedDemo(@CurrentUser() user: SafeUser, @Param('petId') petId: string) {
-    const events = await this.timelineService.seedDemo(user.id, petId);
-    return { data: { events } };
-  }
-
   @Patch(':eventId')
   async update(
     @CurrentUser() user: SafeUser,

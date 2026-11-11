@@ -20,10 +20,6 @@ describe('TimelineService', () => {
   };
 
   const makePrisma = () => {
-    const transaction = {
-      pet: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      timelineEvent: { createMany: jest.fn().mockResolvedValue({ count: 8 }) },
-    };
     const prisma = {
       pet: { findFirst: jest.fn().mockResolvedValue(pet) },
       uploadedFile: { findFirst: jest.fn().mockResolvedValue(upload) },
@@ -35,13 +31,9 @@ describe('TimelineService', () => {
         findUnique: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue(event),
       },
-      $transaction: jest.fn(
-        async (callback: (client: typeof transaction) => Promise<void>) =>
-          callback(transaction),
-      ),
     };
 
-    return { prisma, transaction };
+    return { prisma };
   };
 
   it('lists only after verifying pet ownership and uses stable ordering', async () => {
@@ -107,6 +99,29 @@ describe('TimelineService', () => {
     });
   });
 
+  it('creates without an image and skips upload ownership lookup', async () => {
+    const { prisma } = makePrisma();
+    const service = new TimelineService(prisma as unknown as PrismaService);
+
+    await service.create('user-1', pet.id, {
+      title: event.title,
+      date: '2024-01-02',
+      note: '',
+      status: PetStatus.living,
+      clientRequestId: '4f0e1b9b-fb6f-4d15-a1ec-44e2cbf6f2f1',
+    });
+
+    expect(prisma.uploadedFile.findFirst).not.toHaveBeenCalled();
+    expect(prisma.timelineEvent.create).toHaveBeenCalledWith({
+      // Jest asymmetric matchers are typed as any by @types/jest.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+      data: expect.objectContaining({
+        imageUrl: null,
+        uploadedFileId: null,
+      }),
+    });
+  });
+
   it('rejects a foreign, missing, or wrong-pet upload as not found', async () => {
     const { prisma } = makePrisma();
     prisma.uploadedFile.findFirst.mockResolvedValue(null);
@@ -156,28 +171,6 @@ describe('TimelineService', () => {
     });
     expect(prisma.timelineEvent.delete).toHaveBeenCalledWith({
       where: { id: event.id },
-    });
-  });
-
-  it('seeds once and does not recreate deleted demo events later', async () => {
-    const { prisma, transaction } = makePrisma();
-    transaction.pet.updateMany
-      .mockResolvedValueOnce({ count: 1 })
-      .mockResolvedValueOnce({ count: 0 });
-    const service = new TimelineService(prisma as unknown as PrismaService);
-
-    await service.seedDemo('user-1', pet.id);
-    await service.seedDemo('user-1', pet.id);
-
-    expect(transaction.timelineEvent.createMany).toHaveBeenCalledTimes(1);
-    expect(transaction.timelineEvent.createMany).toHaveBeenCalledWith({
-      // Jest asymmetric matchers are typed as any by @types/jest.
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-      data: expect.arrayContaining([
-        expect.objectContaining({ petId: pet.id, status: PetStatus.living }),
-        expect.objectContaining({ petId: pet.id, status: PetStatus.memorial }),
-      ]),
-      skipDuplicates: true,
     });
   });
 

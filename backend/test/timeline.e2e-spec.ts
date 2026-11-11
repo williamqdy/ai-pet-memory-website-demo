@@ -17,7 +17,6 @@ import { TimelineModule } from '../src/timeline/timeline.module';
 type TestPet = {
   id: string;
   species: string;
-  timelineSeededAt: Date | null;
   userId: string;
 };
 
@@ -33,7 +32,7 @@ type TestTimelineEvent = {
   createdAt: Date;
   date: Date;
   id: string;
-  imageUrl: string;
+  imageUrl: string | null;
   note: string | null;
   petId: string;
   status: PetStatus;
@@ -97,19 +96,16 @@ const createPrismaDouble = () => {
     {
       id: 'pet-1',
       species: 'cat',
-      timelineSeededAt: null,
       userId: 'user-1',
     },
     {
       id: 'pet-2',
       species: 'dog',
-      timelineSeededAt: null,
       userId: 'user-2',
     },
     {
       id: 'pet-3',
       species: 'cat',
-      timelineSeededAt: null,
       userId: 'user-1',
     },
   ];
@@ -139,7 +135,7 @@ const createPrismaDouble = () => {
   const createEvent = (data: {
     clientRequestId?: string | null;
     date: Date;
-    imageUrl: string;
+    imageUrl: string | null;
     note?: string | null;
     petId: string;
     status: PetStatus;
@@ -164,58 +160,6 @@ const createPrismaDouble = () => {
     };
     events.push(event);
     return event;
-  };
-
-  const transaction = {
-    pet: {
-      updateMany: jest.fn(
-        ({
-          where,
-          data,
-        }: {
-          where: { id: string; timelineSeededAt: null; userId: string };
-          data: { timelineSeededAt: Date };
-        }) => {
-          const pet = pets.find(
-            (candidate) =>
-              candidate.id === where.id &&
-              candidate.userId === where.userId &&
-              candidate.timelineSeededAt === null,
-          );
-          if (!pet) return { count: 0 };
-          pet.timelineSeededAt = data.timelineSeededAt;
-          return { count: 1 };
-        },
-      ),
-    },
-    timelineEvent: {
-      createMany: jest.fn(
-        ({
-          data,
-        }: {
-          data: Array<
-            Omit<
-              TestTimelineEvent,
-              'createdAt' | 'id' | 'updatedAt' | 'uploadedFileId'
-            > & { uploadedFileId?: string | null }
-          >;
-        }) => {
-          let count = 0;
-          for (const candidate of data) {
-            const duplicate = events.some(
-              (event) =>
-                event.petId === candidate.petId &&
-                event.clientRequestId === candidate.clientRequestId,
-            );
-            if (!duplicate) {
-              createEvent(candidate);
-              count += 1;
-            }
-          }
-          return { count };
-        },
-      ),
-    },
   };
 
   const prisma = {
@@ -293,13 +237,9 @@ const createPrismaDouble = () => {
         },
       ),
     },
-    $transaction: jest.fn(
-      (callback: (client: typeof transaction) => Promise<void>) =>
-        callback(transaction),
-    ),
   };
 
-  return { events, prisma, transaction };
+  return { events, prisma };
 };
 
 describe('Timeline API (e2e)', () => {
@@ -342,6 +282,24 @@ describe('Timeline API (e2e)', () => {
     await request(app.getHttpServer())
       .get('/api/pets/pet-1/timeline-events')
       .expect(401);
+  });
+
+  it('passively lists an empty timeline without creating seed data', async () => {
+    const listed = await request(app.getHttpServer())
+      .get('/api/pets/pet-1/timeline-events')
+      .set('Authorization', 'Bearer user-1')
+      .expect(200);
+    const listedBody = listed.body as TimelineEventsResponseBody;
+
+    expect(listedBody.data.events).toEqual([]);
+    expect(testState.events).toEqual([]);
+    expect(testState.prisma.timelineEvent.create).not.toHaveBeenCalled();
+
+    await request(app.getHttpServer())
+      .post('/api/pets/pet-1/timeline-events/seed-demo')
+      .set('Authorization', 'Bearer user-1')
+      .expect(404);
+    expect(testState.events).toEqual([]);
   });
 
   it('creates, refetches, updates, and deletes a persisted event', async () => {
@@ -393,6 +351,27 @@ describe('Timeline API (e2e)', () => {
       .expect(200);
     const afterDeleteBody = afterDelete.body as TimelineEventsResponseBody;
     expect(afterDeleteBody.data.events).toEqual([]);
+  });
+
+  it('creates a persisted event without an uploaded image', async () => {
+    const created = await request(app.getHttpServer())
+      .post('/api/pets/pet-1/timeline-events')
+      .set('Authorization', 'Bearer user-1')
+      .send({
+        ...validCreate,
+        clientRequestId: '6bfc6e26-bd47-4dfa-95e1-8bcb2e9446ca',
+        uploadedFileId: undefined,
+      })
+      .expect(201);
+    const createdBody = created.body as TimelineEventResponseBody;
+
+    expect(createdBody.data.event).toEqual(
+      expect.objectContaining({
+        imageUrl: null,
+        uploadedFileId: null,
+      }),
+    );
+    expect(testState.prisma.uploadedFile.findFirst).not.toHaveBeenCalled();
   });
 
   it('rejects invalid dates, blank titles, invalid status, and unknown fields', async () => {
@@ -487,33 +466,5 @@ describe('Timeline API (e2e)', () => {
 
     expect(repeatedBody.data.event.id).toBe(firstBody.data.event.id);
     expect(testState.events).toHaveLength(1);
-  });
-
-  it('seeds once and does not recreate a deleted demo event', async () => {
-    const firstSeed = await request(app.getHttpServer())
-      .post('/api/pets/pet-1/timeline-events/seed-demo')
-      .set('Authorization', 'Bearer user-1')
-      .expect(201);
-    const firstSeedBody = firstSeed.body as TimelineEventsResponseBody;
-    expect(firstSeedBody.data.events).toHaveLength(8);
-
-    const deletedId = firstSeedBody.data.events[0].id;
-    await request(app.getHttpServer())
-      .delete(`/api/pets/pet-1/timeline-events/${deletedId}`)
-      .set('Authorization', 'Bearer user-1')
-      .expect(200);
-
-    const repeatedSeed = await request(app.getHttpServer())
-      .post('/api/pets/pet-1/timeline-events/seed-demo')
-      .set('Authorization', 'Bearer user-1')
-      .expect(201);
-    const repeatedSeedBody = repeatedSeed.body as TimelineEventsResponseBody;
-    expect(repeatedSeedBody.data.events).toHaveLength(7);
-    expect(
-      repeatedSeedBody.data.events.some((event) => event.id === deletedId),
-    ).toBe(false);
-    expect(
-      testState.transaction.timelineEvent.createMany,
-    ).toHaveBeenCalledTimes(1);
   });
 });

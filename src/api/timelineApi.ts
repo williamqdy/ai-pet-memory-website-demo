@@ -19,18 +19,12 @@ export const backendTimelineEventToFrontend = (
   date: toDateInputValue(event.date),
   note: event.note || undefined,
   status: backendStatusToFrontendStatus(event.status),
-  image: event.imageUrl,
+  image: event.imageUrl || undefined,
 })
 
 export const listTimelineEvents = (petId: string) =>
   apiRequest<ApiResponse<{ events: BackendTimelineEvent[] }>>(
     `/pets/${petId}/timeline-events`,
-  )
-
-export const seedDemoTimelineEvents = (petId: string) =>
-  apiRequest<ApiResponse<{ events: BackendTimelineEvent[] }>>(
-    `/pets/${petId}/timeline-events/seed-demo`,
-    { method: 'POST' },
   )
 
 export const createTimelineEvent = (

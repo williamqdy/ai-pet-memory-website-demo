@@ -31,7 +31,7 @@ const normalizePath = (pathname: string) => {
   const trimmedPath = pathname.replace(/\/+$/, '')
   const normalizedPath = trimmedPath === '' ? '/login' : trimmedPath
 
-  return normalizedPath === '/diary' ? '/home' : normalizedPath
+  return routePaths.includes(normalizedPath) ? normalizedPath : '/login'
 }
 
 function App() {

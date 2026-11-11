@@ -21,6 +21,16 @@ describe('CreateTimelineEventDto', () => {
     expect(dto.note).toBeNull();
   });
 
+  it('allows a timeline event without an uploaded image', async () => {
+    const dto = plainToInstance(CreateTimelineEventDto, {
+      ...validInput,
+      uploadedFileId: undefined,
+    });
+
+    await expect(validate(dto)).resolves.toHaveLength(0);
+    expect(dto.uploadedFileId).toBeUndefined();
+  });
+
   it('rejects impossible calendar dates', async () => {
     const dto = plainToInstance(CreateTimelineEventDto, {
       ...validInput,

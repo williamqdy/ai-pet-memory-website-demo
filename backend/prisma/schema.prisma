@@ -85,7 +85,7 @@ model TimelineEvent {
   date            DateTime  @db.Date
   note            String?
   status          PetStatus
-  imageUrl        String
+  imageUrl        String?
   uploadedFileId  String?
   clientRequestId String?
   createdAt       DateTime  @default(now())

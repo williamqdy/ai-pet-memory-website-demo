@@ -24,7 +24,6 @@ import {
   updatePet,
 } from '../api/petApi'
 import { uploadImage } from '../api/uploadApi'
-import { mockPet } from '../data/mockData'
 import type { Pet, PetStatus } from '../types'
 import { navigateTo } from '../utils/navigation'
 
@@ -241,7 +240,7 @@ const MainLayoutSkeleton = ({ petError }: { petError: string }) => (
 )
 
 const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
-  const [pet, setPet] = useState<Pet>(mockPet)
+  const [pet, setPet] = useState<Pet | null>(null)
   const [isPetLoading, setIsPetLoading] = useState(true)
   const [petError, setPetError] = useState('')
   const [isStatusUpdating, setIsStatusUpdating] = useState(false)
@@ -251,22 +250,22 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
   const [isAvatarProcessing, setIsAvatarProcessing] = useState(false)
   const [avatarLoadError, setAvatarLoadError] = useState(false)
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
-  const status = pet.status
+  const status = pet?.status ?? 'active'
   const theme = mainThemes[status]
-  const ageText = useMemo(() => getAgeText(pet.birthday), [pet.birthday])
+  const ageText = useMemo(() => getAgeText(pet?.birthday), [pet?.birthday])
   const avatarFallback =
     status === 'active'
       ? '/images/auth/create-pet-page/active_upload_avatar_icon.png'
       : '/images/auth/create-pet-page/memorial_upload_avatar_icon.png'
-  const hasAvatar = Boolean(pet.avatar) && !avatarLoadError
-  const avatarSrc = hasAvatar ? pet.avatar : avatarFallback
+  const hasAvatar = Boolean(pet?.avatar) && !avatarLoadError
+  const avatarSrc = hasAvatar ? pet?.avatar || avatarFallback : avatarFallback
   const avatarButtonClass =
     status === 'active'
       ? 'bg-gradient-to-r from-orange-600 to-orange-500 shadow-[0_18px_34px_rgba(234,88,12,0.26)] hover:from-orange-500 hover:to-orange-400'
       : 'bg-gradient-to-r from-purple-600 to-purple-500 shadow-[0_18px_34px_rgba(126,34,206,0.24)] hover:from-purple-500 hover:to-purple-400'
 
   const handleStatusChange = async (nextStatus: PetStatus) => {
-    if (nextStatus === status || isStatusUpdating || isPetLoading) {
+    if (!pet || nextStatus === status || isStatusUpdating || isPetLoading) {
       return
     }
 
@@ -321,6 +320,10 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
 
     setAvatarError('')
     setIsAvatarProcessing(true)
+
+    if (!pet) {
+      return
+    }
 
     const previousPet = pet
     const previewUrl = URL.createObjectURL(file)
@@ -432,7 +435,7 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
 
   useEffect(() => {
     setAvatarLoadError(false)
-  }, [pet.avatar, status])
+  }, [pet?.avatar, status])
 
   useEffect(() => {
     closeAvatarModal()
@@ -456,15 +459,18 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
     }
   }, [isAvatarModalOpen])
 
-  const contextValue = useMemo(
-    () => ({
-      ageText,
-      isPetLoading,
-      pet,
-      petError,
-      status,
-      theme,
-    }),
+  const contextValue = useMemo<MainPetContextValue | null>(
+    () =>
+      pet
+        ? {
+            ageText,
+            isPetLoading,
+            pet,
+            petError,
+            status,
+            theme,
+          }
+        : null,
     [ageText, isPetLoading, pet, petError, status, theme],
   )
   const activeNavIndex = Math.max(
@@ -506,11 +512,11 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
       </style>
       <main
         className={`flex min-h-screen items-center justify-center overflow-hidden p-4 text-stone-800 transition-colors duration-300 ${
-          isPetLoading || petError ? 'bg-[#f7f4ef]' : theme.background
+          isPetLoading || petError || !pet ? 'bg-[#f7f4ef]' : theme.background
         }`}
       >
         <div className="h-[95vh] w-[80vw] min-w-[min(980px,calc(100vw-32px))] max-w-[1440px] overflow-hidden rounded-[34px] bg-white/82 shadow-[0_28px_80px_rgba(116,72,28,0.18)]">
-          {isPetLoading || petError ? (
+          {isPetLoading || petError || !pet ? (
             <MainLayoutSkeleton petError={petError} />
           ) : (
             <>
@@ -716,7 +722,7 @@ const MainLayout = ({ children, currentPath }: MainLayoutProps) => {
         ref={avatarInputRef}
         type="file"
       />
-      {isAvatarModalOpen
+      {isAvatarModalOpen && pet
         ? createPortal(
             <div className="fixed inset-0 z-[100]" onClick={closeAvatarModal}>
               <div
